@@ -1,11 +1,12 @@
 import type { Database } from '../db.js';
 import { enrichDate } from '../recurrence.js';
+import { visibleContactSql } from '../visibility.js';
 
 export async function searchContacts(input: { query: string }, db: Database, userId: string) {
   const pattern = `%${input.query}%`;
   const contacts = await db.query<Record<string, unknown>>(
     `SELECT * FROM contacts
-     WHERE user_id = ?
+     WHERE ${visibleContactSql()}
      AND (full_name ILIKE ? OR nickname ILIKE ? OR organization ILIKE ? OR notes ILIKE ?)
      ORDER BY full_name ASC
      LIMIT 20`,
@@ -37,7 +38,7 @@ export async function searchContacts(input: { query: string }, db: Database, use
 
 export async function getContact(input: { id: string }, db: Database, userId: string) {
   const contact = await db.queryOne<Record<string, unknown>>(
-    'SELECT * FROM contacts WHERE id = ? AND user_id = ?',
+    `SELECT * FROM contacts WHERE id = ? AND ${visibleContactSql()}`,
     [input.id, userId]
   );
   if (!contact) return null;
@@ -48,13 +49,13 @@ export async function getContact(input: { id: string }, db: Database, userId: st
   );
 
   const interactions = await db.query<Record<string, unknown>>(
-    'SELECT * FROM interactions WHERE contact_id = ? AND user_id = ? ORDER BY date DESC LIMIT 10',
-    [input.id, userId]
+    'SELECT * FROM interactions WHERE contact_id = ? ORDER BY date DESC LIMIT 10',
+    [input.id]
   );
 
   const dates = await db.query<Record<string, unknown>>(
-    'SELECT * FROM important_dates WHERE contact_id = ? AND user_id = ?',
-    [input.id, userId]
+    'SELECT * FROM important_dates WHERE contact_id = ?',
+    [input.id]
   );
 
   return { ...contact, contact_methods: methods, recent_interactions: interactions, important_dates: dates.map((d) => enrichDate(d)) };
@@ -108,7 +109,7 @@ export async function updateContact(
   userId: string
 ) {
   const existing = await db.queryOne<{ id: string }>(
-    'SELECT id FROM contacts WHERE id = ? AND user_id = ?',
+    `SELECT id FROM contacts WHERE id = ? AND ${visibleContactSql()}`,
     [input.id, userId]
   );
   if (!existing) return null;
@@ -124,9 +125,9 @@ export async function updateContact(
   if (input.groups !== undefined) { setClauses.push('groups = ?'); values.push(JSON.stringify(input.groups)); }
   if (input.factoids !== undefined) { setClauses.push('factoids = ?'); values.push(JSON.stringify(input.factoids)); }
 
-  values.push(input.id, userId);
+  values.push(input.id);
   await db.execute(
-    `UPDATE contacts SET ${setClauses.join(', ')} WHERE id = ? AND user_id = ?`,
+    `UPDATE contacts SET ${setClauses.join(', ')} WHERE id = ?`,
     values
   );
 

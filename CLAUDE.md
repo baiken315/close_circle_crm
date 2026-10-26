@@ -73,6 +73,7 @@ user_preferences    user_id, theme, accent_color, font_family, layout, custom_cs
 
 ### Design rules
 - Every table that belongs to a user has a `user_id` column. All queries must be scoped to `user_id` — enforced in the query/service layer, not in the DB.
+- **Contacts are household-shared** unless `is_private` (then only their creator sees them). Child records on a contact — important dates, contact methods, the interactions embedded in contact detail — follow the **contact's** visibility, not the child row's `user_id` (which just records who created it). Use `visibleContactSql()` from `api/src/visibility.ts`, never `d.user_id = ?`, to scope reads of contact-attached data. Reminders and chat stay strictly per-user.
 - `contact_methods` handles email, phone, address, and social links. `type` is one of: `email | phone | address | social`. For social, `label` is the platform name.
 - `groups` and `factoids` on contacts are stored as **JSON TEXT** (a JSON array serialized to a string), NOT DuckDB `TEXT[]`. They are parsed/serialized in the application layer (`parseContactArrays` in `api/src/routes/contacts.ts`). **Do not change them back to `TEXT[]`** — MotherDuck/DuckDB raises a false FK-constraint error when updating a native array column on any row that has child rows (see the comment in `schema.sql`).
 - `chat_messages.tool_calls` is a JSON array of `{tool, input, output, success}` objects. This is the full audit trail — do not use a separate table.

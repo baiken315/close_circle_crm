@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createDb } from '../db.js';
 import type { AppContext } from '../auth.js';
 import { enrichDate, isValidRule, occurrenceInYear, toISODate } from '../recurrence.js';
+import { visibleContactSql } from '../visibility.js';
 
 export const datesRouter = new Hono<AppContext>();
 
@@ -23,7 +24,7 @@ function storedDate(date: string, rule: string | null | undefined): string {
   return rule ? toISODate(occurrenceInYear(date, rule, new Date().getFullYear())) : date;
 }
 
-// GET /api/dates — all important dates across contacts
+// GET /api/dates — all important dates on contacts visible to the user (shared + own private)
 datesRouter.get('/', async (c) => {
   const userId = c.get('userId');
   const db = createDb(c.env);
@@ -33,7 +34,7 @@ datesRouter.get('/', async (c) => {
     SELECT d.*, c.full_name as contact_name
     FROM important_dates d
     JOIN contacts c ON d.contact_id = c.id
-    WHERE d.user_id = ?
+    WHERE ${visibleContactSql('c')}
   `;
   const params: unknown[] = [userId];
 
@@ -71,7 +72,7 @@ datesRouter.get('/contacts/:contactId/dates', async (c) => {
   const db = createDb(c.env);
 
   const contact = await db.queryOne<{ id: string }>(
-    'SELECT id FROM contacts WHERE id = ? AND user_id = ?',
+    `SELECT id FROM contacts WHERE id = ? AND ${visibleContactSql()}`,
     [contactId, userId]
   );
   if (!contact) {
@@ -79,8 +80,8 @@ datesRouter.get('/contacts/:contactId/dates', async (c) => {
   }
 
   const dates = await db.query<Record<string, unknown>>(
-    `SELECT * FROM important_dates WHERE contact_id = ? AND user_id = ? ORDER BY date`,
-    [contactId, userId]
+    `SELECT * FROM important_dates WHERE contact_id = ? ORDER BY date`,
+    [contactId]
   );
 
   return c.json({ data: dates.map((d) => enrichDate(d)) });
@@ -99,7 +100,7 @@ datesRouter.post('/contacts/:contactId/dates', async (c) => {
   const db = createDb(c.env);
 
   const contact = await db.queryOne<{ id: string }>(
-    'SELECT id FROM contacts WHERE id = ? AND user_id = ?',
+    `SELECT id FROM contacts WHERE id = ? AND ${visibleContactSql()}`,
     [contactId, userId]
   );
   if (!contact) {
@@ -135,8 +136,9 @@ datesRouter.patch('/contacts/:contactId/dates/:dateId', async (c) => {
   const db = createDb(c.env);
 
   const existing = await db.queryOne<{ id: string; recurrence_rule: string | null }>(
-    'SELECT id, recurrence_rule FROM important_dates WHERE id = ? AND user_id = ?',
-    [dateId, userId]
+    `SELECT d.id, d.recurrence_rule FROM important_dates d LEFT JOIN contacts c ON c.id = d.contact_id
+     WHERE d.id = ? AND (d.user_id = ? OR ${visibleContactSql('c')})`,
+    [dateId, userId, userId]
   );
   if (!existing) {
     return c.json({ error: 'Date not found' }, 404);
@@ -168,10 +170,12 @@ datesRouter.delete('/contacts/:contactId/dates/:dateId', async (c) => {
   const dateId = c.req.param('dateId');
   const db = createDb(c.env);
 
-  // Check only user_id — contact_id may be stale (e.g. contact recreated after import)
+  // Creator, or anyone who can see the contact. LEFT JOIN: contact_id may be stale
+  // (e.g. contact recreated after import), and the creator can still clean those up.
   const dateRecord = await db.queryOne<{ id: string }>(
-    'SELECT id FROM important_dates WHERE id = ? AND user_id = ?',
-    [dateId, userId]
+    `SELECT d.id FROM important_dates d LEFT JOIN contacts c ON c.id = d.contact_id
+     WHERE d.id = ? AND (d.user_id = ? OR ${visibleContactSql('c')})`,
+    [dateId, userId, userId]
   );
   if (!dateRecord) {
     return c.json({ error: 'Date not found' }, 404);

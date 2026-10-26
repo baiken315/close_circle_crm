@@ -1,5 +1,6 @@
 import type { Database } from '../db.js';
 import { enrichDate, isValidRule, occurrenceInYear, toISODate } from '../recurrence.js';
+import { visibleContactSql } from '../visibility.js';
 
 export async function listImportantDates(
   input: { contact_id?: string },
@@ -10,7 +11,7 @@ export async function listImportantDates(
     SELECT d.*, c.full_name as contact_name
     FROM important_dates d
     JOIN contacts c ON d.contact_id = c.id
-    WHERE d.user_id = ?
+    WHERE ${visibleContactSql('c')}
   `;
   const params: unknown[] = [userId];
 
@@ -41,7 +42,7 @@ export async function addImportantDate(
   userId: string
 ) {
   const contact = await db.queryOne<{ id: string; full_name: string }>(
-    'SELECT id, full_name FROM contacts WHERE id = ? AND user_id = ?',
+    `SELECT id, full_name FROM contacts WHERE id = ? AND ${visibleContactSql()}`,
     [input.contact_id, userId]
   );
   if (!contact) {
@@ -85,8 +86,9 @@ export async function updateImportantDate(
   userId: string
 ) {
   const existing = await db.queryOne<{ id: string; date: unknown; recurrence_rule: string | null }>(
-    'SELECT id, date, recurrence_rule FROM important_dates WHERE id = ? AND user_id = ?',
-    [input.id, userId]
+    `SELECT d.id, d.date, d.recurrence_rule FROM important_dates d LEFT JOIN contacts c ON c.id = d.contact_id
+     WHERE d.id = ? AND (d.user_id = ? OR ${visibleContactSql('c')})`,
+    [input.id, userId, userId]
   );
   if (!existing) {
     throw new Error(`Important date ${input.id} not found`);

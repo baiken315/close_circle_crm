@@ -1,4 +1,5 @@
 import type { Database } from '../db.js';
+import { visibleContactSql } from '../visibility.js';
 
 export async function listInteractions(
   input: { contact_id: string; limit?: number },
@@ -21,9 +22,9 @@ export async function logInteraction(
   db: Database,
   userId: string
 ) {
-  // Verify contact belongs to user
+  // Verify contact is visible to user (shared, or their own private contact)
   const contact = await db.queryOne<{ id: string; full_name: string }>(
-    'SELECT id, full_name FROM contacts WHERE id = ? AND user_id = ?',
+    `SELECT id, full_name FROM contacts WHERE id = ? AND ${visibleContactSql()}`,
     [input.contact_id, userId]
   );
   if (!contact) {

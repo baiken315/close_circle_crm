@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { createDb } from '../db.js';
 import type { AppContext } from '../auth.js';
+import { visibleContactSql } from '../visibility.js';
 
 export const interactionsRouter = new Hono<AppContext>();
 
@@ -18,9 +19,9 @@ interactionsRouter.get('/:contactId/interactions', async (c) => {
   const db = createDb(c.env);
   const limit = parseInt(c.req.query('limit') ?? '50', 10);
 
-  // Verify contact belongs to user
+  // Verify contact is visible to user (shared, or their own private contact)
   const contact = await db.queryOne<{ id: string }>(
-    'SELECT id FROM contacts WHERE id = ? AND user_id = ?',
+    `SELECT id FROM contacts WHERE id = ? AND ${visibleContactSql()}`,
     [contactId, userId]
   );
   if (!contact) {
@@ -136,9 +137,9 @@ interactionsRouter.post('/:contactId/interactions', async (c) => {
 
   const db = createDb(c.env);
 
-  // Verify contact belongs to user
+  // Verify contact is visible to user (shared, or their own private contact)
   const contact = await db.queryOne<{ id: string }>(
-    'SELECT id FROM contacts WHERE id = ? AND user_id = ?',
+    `SELECT id FROM contacts WHERE id = ? AND ${visibleContactSql()}`,
     [contactId, userId]
   );
   if (!contact) {

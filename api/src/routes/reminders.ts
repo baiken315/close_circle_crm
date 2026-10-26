@@ -4,6 +4,7 @@ import { createDb } from '../db.js';
 import type { AppContext } from '../auth.js';
 import { safeEqual } from '../auth.js';
 import { generateHmac } from './notifications.js';
+import { visibleContactSql } from '../visibility.js';
 
 export const remindersRouter = new Hono<AppContext>();
 
@@ -86,7 +87,7 @@ remindersRouter.post('/', async (c) => {
 
   if (contact_id) {
     const contact = await db.queryOne<{ id: string }>(
-      'SELECT id FROM contacts WHERE id = ? AND user_id = ?',
+      `SELECT id FROM contacts WHERE id = ? AND ${visibleContactSql()}`,
       [contact_id, userId]
     );
     if (!contact) {

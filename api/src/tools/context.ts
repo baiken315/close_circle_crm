@@ -1,5 +1,6 @@
 import type { Database } from '../db.js';
 import { enrichDate } from '../recurrence.js';
+import { visibleContactSql } from '../visibility.js';
 
 export async function getUserContext(_input: Record<string, never>, db: Database, userId: string) {
   const user = await db.queryOne<{ id: string; email: string; name: string }>(
@@ -25,7 +26,7 @@ export async function getUserContext(_input: Record<string, never>, db: Database
     `SELECT d.*, c.full_name as contact_name
      FROM important_dates d
      JOIN contacts c ON d.contact_id = c.id
-     WHERE d.user_id = ?
+     WHERE ${visibleContactSql('c')}
      ORDER BY extract(month FROM d.date), extract(day FROM d.date) ASC`,
     [userId]
   );
