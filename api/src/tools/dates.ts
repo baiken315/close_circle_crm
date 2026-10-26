@@ -1,4 +1,5 @@
 import type { Database } from '../db.js';
+import { enrichDate, isValidRule, occurrenceInYear, toISODate } from '../recurrence.js';
 
 export async function listImportantDates(
   input: { contact_id?: string },
@@ -22,22 +23,9 @@ export async function listImportantDates(
 
   const dates = await db.query<Record<string, unknown>>(sql, params);
 
-  // Add days_until — DuckDB returns DATE columns as JS Date objects
+  // Add next_date + days_until (floating holidays resolve per year)
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const enriched = dates.map((d) => {
-    const raw = d['date'];
-    const dateObj = raw instanceof Date ? raw : new Date(raw as string);
-    const month = dateObj.getUTCMonth();
-    const day = dateObj.getUTCDate();
-    const thisYear = new Date(today.getFullYear(), month, day);
-    if (thisYear < today) {
-      thisYear.setFullYear(today.getFullYear() + 1);
-    }
-    const daysUntil = Math.round((thisYear.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    const dateISO = `${dateObj.getUTCFullYear()}-${String(dateObj.getUTCMonth() + 1).padStart(2, '0')}-${String(dateObj.getUTCDate()).padStart(2, '0')}`;
-    return { ...d, date: dateISO, days_until: daysUntil };
-  });
+  const enriched = dates.map((d) => enrichDate(d, today));
   return enriched.sort((a, b) => a.days_until - b.days_until);
 }
 
@@ -45,8 +33,9 @@ export async function addImportantDate(
   input: {
     contact_id: string;
     title: string;
-    date: string; // YYYY-MM-DD
+    date?: string; // YYYY-MM-DD; optional when recurrence_rule is given
     notes?: string;
+    recurrence_rule?: string;
   },
   db: Database,
   userId: string
@@ -59,17 +48,77 @@ export async function addImportantDate(
     throw new Error(`Contact ${input.contact_id} not found`);
   }
 
+  const rule = input.recurrence_rule || null;
+  if (rule && !isValidRule(rule)) {
+    throw new Error(`Invalid recurrence_rule "${rule}". Use nth:<month>:<weekday>:<n>, after:<month>:<day>:<weekday>, or easter:<offset>`);
+  }
+  if (!rule && !input.date) {
+    throw new Error('date is required unless recurrence_rule is given');
+  }
+  // With a rule, store this year's occurrence; the rule drives every later year
+  const date = rule ? toISODate(occurrenceInYear(input.date ?? '', rule, new Date().getFullYear())) : input.date;
+
   const id = crypto.randomUUID();
 
   await db.execute(
-    `INSERT INTO important_dates (id, contact_id, user_id, title, date, notes) VALUES (?, ?, ?, ?, ?, ?)`,
-    [id, input.contact_id, userId, input.title, input.date, input.notes ?? null]
+    `INSERT INTO important_dates (id, contact_id, user_id, title, date, notes, recurrence_rule) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [id, input.contact_id, userId, input.title, date, input.notes ?? null, rule]
   );
 
-  const date = await db.queryOne<Record<string, unknown>>(
+  const row = await db.queryOne<Record<string, unknown>>(
     'SELECT * FROM important_dates WHERE id = ?',
     [id]
   );
 
-  return { ...date, contact_name: contact.full_name };
+  return { ...(row ? enrichDate(row) : {}), contact_name: contact.full_name };
+}
+
+export async function updateImportantDate(
+  input: {
+    id: string;
+    title?: string;
+    date?: string; // YYYY-MM-DD
+    notes?: string;
+    recurrence_rule?: string | null; // null or "" clears the rule (back to a fixed date)
+  },
+  db: Database,
+  userId: string
+) {
+  const existing = await db.queryOne<{ id: string; date: unknown; recurrence_rule: string | null }>(
+    'SELECT id, date, recurrence_rule FROM important_dates WHERE id = ? AND user_id = ?',
+    [input.id, userId]
+  );
+  if (!existing) {
+    throw new Error(`Important date ${input.id} not found`);
+  }
+
+  const ruleChanged = input.recurrence_rule !== undefined;
+  const rule = ruleChanged ? input.recurrence_rule || null : existing.recurrence_rule;
+  if (rule && !isValidRule(rule)) {
+    throw new Error(`Invalid recurrence_rule "${rule}". Use nth:<month>:<weekday>:<n>, after:<month>:<day>:<weekday>, or easter:<offset>`);
+  }
+
+  const setClauses: string[] = [];
+  const values: unknown[] = [];
+  if (input.title !== undefined) { setClauses.push('title = ?'); values.push(input.title); }
+  if (input.notes !== undefined) { setClauses.push('notes = ?'); values.push(input.notes || null); }
+  if (ruleChanged) { setClauses.push('recurrence_rule = ?'); values.push(rule); }
+  if (input.date !== undefined || (ruleChanged && rule)) {
+    const date = rule
+      ? toISODate(occurrenceInYear(input.date ?? '', rule, new Date().getFullYear()))
+      : input.date;
+    setClauses.push('date = ?');
+    values.push(date);
+  }
+
+  if (setClauses.length > 0) {
+    values.push(input.id);
+    await db.execute(`UPDATE important_dates SET ${setClauses.join(', ')} WHERE id = ?`, values);
+  }
+
+  const row = await db.queryOne<Record<string, unknown>>(
+    'SELECT * FROM important_dates WHERE id = ?',
+    [input.id]
+  );
+  return row ? enrichDate(row) : null;
 }

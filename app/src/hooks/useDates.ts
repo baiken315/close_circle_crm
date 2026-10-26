@@ -30,7 +30,7 @@ export function useAddImportantDate() {
     mutationFn: ({
       contactId,
       ...data
-    }: { contactId: string; title: string; date: string; notes?: string }) =>
+    }: { contactId: string; title: string; date: string; notes?: string; recurrence_rule?: string | null }) =>
       api.post<ImportantDate>(`/api/contacts/${contactId}/dates`, data),
     onSuccess: (_, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['dates'] });
@@ -42,7 +42,7 @@ export function useAddImportantDate() {
 export function useUpdateImportantDate() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ contactId, dateId, ...data }: { contactId: string; dateId: string; title?: string; date?: string; notes?: string }) =>
+    mutationFn: ({ contactId, dateId, ...data }: { contactId: string; dateId: string; title?: string; date?: string; notes?: string; recurrence_rule?: string | null }) =>
       api.patch<ImportantDate>(`/api/contacts/${contactId}/dates/${dateId}`, data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['dates'] });

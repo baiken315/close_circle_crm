@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { createDb } from '../db.js';
 import type { AppContext } from '../auth.js';
+import { enrichDate } from '../recurrence.js';
 
 export const contactsRouter = new Hono<AppContext>();
 
@@ -229,15 +230,8 @@ contactsRouter.get('/:id', async (c) => {
     [contactId]
   );
 
-  // Normalize DATE values to YYYY-MM-DD strings (DuckDB returns DATE as JS Date objects)
-  const normalizedDates = dates.map((d) => {
-    const raw = d['date'];
-    if (raw instanceof Date) {
-      const dateISO = `${raw.getUTCFullYear()}-${String(raw.getUTCMonth() + 1).padStart(2, '0')}-${String(raw.getUTCDate()).padStart(2, '0')}`;
-      return { ...d, date: dateISO };
-    }
-    return d;
-  });
+  // Normalize DATE values and add next_date/days_until (floating holidays resolve per year)
+  const normalizedDates = dates.map((d) => enrichDate(d)).sort((a, b) => a.days_until - b.days_until);
 
   return c.json({ data: { ...contact, interactions, important_dates: normalizedDates } });
 });

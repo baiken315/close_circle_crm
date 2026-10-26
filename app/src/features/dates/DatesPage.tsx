@@ -9,28 +9,22 @@ import { ReminderForm } from '../reminders/ReminderForm';
 import { useAllDates, useAddImportantDate } from '../../hooks/useDates';
 import { useCreateReminder } from '../../hooks/useReminders';
 import { toLocalDatetimeInput } from '../../utils/dates';
+import { nextOccurrence as nextAnnualOccurrence, describeRule } from '../../utils/recurrence';
 import { useContactsStore } from '../../stores/contacts';
 import type { ImportantDate, Reminder } from '../../types';
 
-// Next occurrence of a monthly-recurring date from today (year rolls forward as needed).
-function nextOccurrence(dateStr: string): Date {
-  const [, m, d] = dateStr.slice(0, 10).split('-').map(Number);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  let next = new Date(today.getFullYear(), m - 1, d);
+// Next occurrence of an annual date from today at 9am (floating holidays resolve via their rule).
+function nextOccurrence(date: ImportantDate): Date {
+  const next = nextAnnualOccurrence(date.date, date.recurrence_rule);
   next.setHours(9, 0, 0, 0);
-  if (next.getTime() < today.getTime()) {
-    next = new Date(today.getFullYear() + 1, m - 1, d);
-    next.setHours(9, 0, 0, 0);
-  }
   return next;
 }
 
 // Age a birthday turns on its next occurrence; null if not a birthday or the year isn't in the past.
 function turningAge(date: ImportantDate): number | null {
-  if (!/birthday/i.test(date.title)) return null;
+  if (!/birthday/i.test(date.title) || date.recurrence_rule) return null;
   const birthYear = Number(date.date.slice(0, 4));
-  const age = nextOccurrence(date.date).getFullYear() - birthYear;
+  const age = nextOccurrence(date).getFullYear() - birthYear;
   return age >= 1 ? age : null;
 }
 
@@ -45,9 +39,8 @@ function DateRow({ date, onSetReminder }: DateRowProps) {
   const isUpcoming = (date.days_until ?? 999) <= 30;
   const openContact = useContactsStore((s) => s.openContact);
 
-  // Parse YYYY-MM-DD parts directly — avoids timezone issues with new Date(string)
-  const [dYear, dMonth, dDay] = date.date.slice(0, 10).split('-').map(Number);
-  const localDate = new Date(dYear, dMonth - 1, dDay);
+  // Next occurrence (local) — for floating holidays the stored date is only a reference
+  const localDate = nextOccurrence(date);
   const age = turningAge(date);
 
   return (
@@ -89,6 +82,7 @@ function DateRow({ date, onSetReminder }: DateRowProps) {
             {age !== null && <span className="text-slate-500"> · Turning {age}</span>}
           </span>
         </div>
+        {date.recurrence_rule && <p className="text-slate-500 text-xs mt-0.5">{describeRule(date.recurrence_rule)}</p>}
         {date.notes && <p className="text-slate-500 text-sm truncate mt-0.5">{date.notes}</p>}
       </div>
 
@@ -129,7 +123,7 @@ export function DatesPage() {
   // Prefill: due 1 day before the next occurrence of this date, at 9am, recurring yearly.
   const reminderPrefill = reminderDate
     ? (() => {
-        const next = nextOccurrence(reminderDate.date);
+        const next = nextOccurrence(reminderDate);
         next.setDate(next.getDate() - 1);
         return {
           title: `Reminder: ${reminderDate.title}${reminderDate.contact_name ? ` (${reminderDate.contact_name})` : ''}`,
@@ -242,7 +236,8 @@ export function DatesPage() {
               title: reminderPrefill.title,
               due_date: reminderPrefill.dueDate,
               contact_id: reminderDate.contact_id,
-              recurrence_annual: true,
+              // Same-month/day yearly repeat would drift for floating holidays
+              recurrence_annual: !reminderDate.recurrence_rule,
             } as Partial<Reminder>}
           />
         )}

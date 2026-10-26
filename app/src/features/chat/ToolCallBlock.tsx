@@ -18,6 +18,7 @@ const TOOL_LABELS: Record<string, string> = {
   complete_reminder: 'Completed reminder',
   list_important_dates: 'Listed important dates',
   add_important_date: 'Added important date',
+  update_important_date: 'Updated important date',
 };
 
 export function ToolCallBlock({ toolCall }: ToolCallBlockProps) {

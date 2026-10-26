@@ -62,7 +62,7 @@ contacts            id, user_id, full_name, nickname, organization, title,
 contact_methods     id, contact_id, type, value, label, is_primary
 relationships       id, contact_id, related_contact_id, relationship_type, notes
 interactions        id, contact_id, user_id, type, date, notes, created_at
-important_dates     id, contact_id, user_id, title, date, notes, last_notified_year
+important_dates     id, contact_id, user_id, title, date, notes, last_notified_year, recurrence_rule
 reminders           id, contact_id (nullable), user_id, title, notes, due_date,
                     completed, completed_at, recurrence_days, recurrence_end_date, created_at
 chat_sessions       id, user_id, title, created_at, updated_at
@@ -77,6 +77,8 @@ user_preferences    user_id, theme, accent_color, font_family, layout, custom_cs
 - `groups` and `factoids` on contacts are stored as **JSON TEXT** (a JSON array serialized to a string), NOT DuckDB `TEXT[]`. They are parsed/serialized in the application layer (`parseContactArrays` in `api/src/routes/contacts.ts`). **Do not change them back to `TEXT[]`** — MotherDuck/DuckDB raises a false FK-constraint error when updating a native array column on any row that has child rows (see the comment in `schema.sql`).
 - `chat_messages.tool_calls` is a JSON array of `{tool, input, output, success}` objects. This is the full audit trail — do not use a separate table.
 - `reminders.contact_id` is nullable — standalone reminders (not linked to a person) are valid and common.
+- `important_dates.recurrence_rule` is NULL for fixed annual dates (month/day of `date` repeats). Floating holidays set a rule instead — `nth:11:thu:4` (Thanksgiving), `nth:5:mon:-1` (last Monday), `after:11:2:tue` (Election Day), `easter:-2` (Good Friday) — and `date` is then just a reference occurrence. Always compute the next occurrence via `api/src/recurrence.ts` (`enrichDate`, `daysUntil`), mirrored in `app/src/utils/recurrence.ts`; never project `date`'s month/day directly.
+- **No secondary indexes.** DuckDB's ART indexes drifted out of sync with table data here, making `WHERE col = ?` silently return partial results (migration `0010` dropped them all). Tables are small; don't add `CREATE INDEX` back.
 
 ---
 
@@ -249,7 +251,8 @@ list_reminders(filter?)                   → Reminder[]   filter: {due_before, 
 create_reminder(fields)                   → Reminder
 complete_reminder(id)                     → Reminder
 list_important_dates(contact_id?)         → ImportantDate[]
-add_important_date(contact_id, title, date, notes?) → ImportantDate
+add_important_date(contact_id, title, date?, notes?, recurrence_rule?) → ImportantDate
+update_important_date(id, title?, date?, notes?, recurrence_rule?) → ImportantDate
 get_user_context()                        → {user, upcoming_reminders, upcoming_dates}  (orientation tool)
 ```
 

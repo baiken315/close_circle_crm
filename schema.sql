@@ -1,6 +1,9 @@
 -- Close Circle v2 — DuckDB Schema
 -- All primary keys are TEXT (UUIDs generated in application code)
 -- All timestamps stored as TIMESTAMPTZ
+-- No secondary indexes: DuckDB ART indexes drifted out of sync with table data and made
+-- WHERE col = ? lookups return partial results (see migrations/0010). Tables are small,
+-- so full scans are fine. Do not add CREATE INDEX here.
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -33,9 +36,6 @@ CREATE TABLE IF NOT EXISTS contacts (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS contacts_user_id_idx ON contacts(user_id);
-CREATE INDEX IF NOT EXISTS contacts_full_name_idx ON contacts(full_name);
-
 CREATE TABLE IF NOT EXISTS contact_methods (
   id TEXT PRIMARY KEY,
   contact_id TEXT NOT NULL, -- no FK: DuckDB UPDATE bug (see migrations/0004)
@@ -45,7 +45,6 @@ CREATE TABLE IF NOT EXISTS contact_methods (
   is_primary BOOLEAN DEFAULT false
 );
 
-CREATE INDEX IF NOT EXISTS contact_methods_contact_id_idx ON contact_methods(contact_id);
 
 CREATE TABLE IF NOT EXISTS relationships (
   id TEXT PRIMARY KEY,
@@ -55,7 +54,6 @@ CREATE TABLE IF NOT EXISTS relationships (
   notes TEXT
 );
 
-CREATE INDEX IF NOT EXISTS relationships_contact_id_idx ON relationships(contact_id);
 
 CREATE TABLE IF NOT EXISTS interactions (
   id TEXT PRIMARY KEY,
@@ -67,9 +65,6 @@ CREATE TABLE IF NOT EXISTS interactions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS interactions_contact_id_idx ON interactions(contact_id);
-CREATE INDEX IF NOT EXISTS interactions_user_id_idx ON interactions(user_id);
-
 CREATE TABLE IF NOT EXISTS important_dates (
   id TEXT PRIMARY KEY,
   contact_id TEXT NOT NULL, -- no FK: DuckDB UPDATE bug (see migrations/0004)
@@ -77,11 +72,11 @@ CREATE TABLE IF NOT EXISTS important_dates (
   title TEXT NOT NULL,
   date DATE NOT NULL,
   notes TEXT,
-  last_notified_year INTEGER
+  last_notified_year INTEGER,
+  -- NULL = same month/day every year. Otherwise a floating rule, e.g. nth:11:thu:4
+  -- (Thanksgiving), after:11:2:tue, easter:-2. See api/src/recurrence.ts / migrations/0011.
+  recurrence_rule TEXT
 );
-
-CREATE INDEX IF NOT EXISTS important_dates_contact_id_idx ON important_dates(contact_id);
-CREATE INDEX IF NOT EXISTS important_dates_user_id_idx ON important_dates(user_id);
 
 CREATE TABLE IF NOT EXISTS reminders (
   id TEXT PRIMARY KEY,
@@ -99,10 +94,6 @@ CREATE TABLE IF NOT EXISTS reminders (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS reminders_user_id_idx ON reminders(user_id);
-CREATE INDEX IF NOT EXISTS reminders_contact_id_idx ON reminders(contact_id);
-CREATE INDEX IF NOT EXISTS reminders_due_date_idx ON reminders(due_date);
-
 CREATE TABLE IF NOT EXISTS chat_sessions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
@@ -111,7 +102,6 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS chat_sessions_user_id_idx ON chat_sessions(user_id);
 
 CREATE TABLE IF NOT EXISTS chat_messages (
   id TEXT PRIMARY KEY,
@@ -122,7 +112,6 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS chat_messages_session_id_idx ON chat_messages(session_id);
 
 CREATE TABLE IF NOT EXISTS device_tokens (
   id TEXT PRIMARY KEY,
@@ -133,7 +122,6 @@ CREATE TABLE IF NOT EXISTS device_tokens (
   last_seen TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS device_tokens_user_id_idx ON device_tokens(user_id);
 
 CREATE TABLE IF NOT EXISTS user_preferences (
   user_id TEXT PRIMARY KEY REFERENCES users(id),

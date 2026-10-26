@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useContacts } from '../../hooks/useContacts';
 import { DatePickerModal } from '../../components/DatePickerModal';
+import { RecurrencePicker } from '../../components/RecurrencePicker';
 import { to12hLocalInput } from '../../utils/dates';
+import { nextOccurrence, toISODate } from '../../utils/recurrence';
 
 interface DateFormProps {
-  onSubmit: (data: { contactId: string; title: string; date: string; notes?: string }) => void;
+  onSubmit: (data: { contactId: string; title: string; date: string; notes?: string; recurrence_rule?: string | null }) => void;
   onCancel: () => void;
   isLoading?: boolean;
   preselectedContactId?: string;
@@ -13,6 +15,7 @@ interface DateFormProps {
 export function DateForm({ onSubmit, onCancel, isLoading, preselectedContactId }: DateFormProps) {
   const [title, setTitle] = useState('Birthday');
   const [date, setDate] = useState('');
+  const [rule, setRule] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [contactId, setContactId] = useState(preselectedContactId ?? '');
   const [contactSearch, setContactSearch] = useState('');
@@ -24,7 +27,9 @@ export function DateForm({ onSubmit, onCancel, isLoading, preselectedContactId }
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!contactId) return;
-    onSubmit({ contactId, title, date, notes: notes || undefined });
+    // A floating rule decides the date itself; send its next occurrence as the reference date
+    const effectiveDate = rule ? toISODate(nextOccurrence('', rule)) : date;
+    onSubmit({ contactId, title, date: effectiveDate, notes: notes || undefined, recurrence_rule: rule });
   };
 
   return (
@@ -82,18 +87,25 @@ export function DateForm({ onSubmit, onCancel, isLoading, preselectedContactId }
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-slate-300 mb-1.5">Date</label>
-        <button
-          type="button"
-          onClick={() => setIsDatePickerOpen(true)}
-          className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-lg text-slate-100 text-left flex items-center justify-between focus:outline-none focus:ring-2 focus:ring-accent/50"
-        >
-          {to12hLocalInput(date) || <span className="text-slate-500">Select a date...</span>}
-          <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-          </svg>
-        </button>
+        <label className="block text-sm font-medium text-slate-300 mb-1.5">Repeats</label>
+        <RecurrencePicker value={rule} onChange={setRule} seedDate={date} />
       </div>
+
+      {!rule && (
+        <div>
+          <label className="block text-sm font-medium text-slate-300 mb-1.5">Date</label>
+          <button
+            type="button"
+            onClick={() => setIsDatePickerOpen(true)}
+            className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-lg text-slate-100 text-left flex items-center justify-between focus:outline-none focus:ring-2 focus:ring-accent/50"
+          >
+            {to12hLocalInput(date) || <span className="text-slate-500">Select a date...</span>}
+            <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </button>
+        </div>
+      )}
 
       <div>
         <label className="block text-sm font-medium text-slate-300 mb-1.5">Notes (optional)</label>
@@ -110,7 +122,7 @@ export function DateForm({ onSubmit, onCancel, isLoading, preselectedContactId }
         <button type="button" onClick={onCancel} className="px-4 py-2 text-slate-300 hover:text-slate-50">Cancel</button>
         <button
           type="submit"
-          disabled={isLoading || !contactId || !date || !title}
+          disabled={isLoading || !contactId || (!date && !rule) || !title}
           className="px-6 py-2 bg-accent hover:bg-accent-400 text-white font-medium rounded-lg transition-colors disabled:opacity-50"
         >
           {isLoading ? 'Saving...' : 'Add Date'}

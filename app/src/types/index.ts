@@ -66,7 +66,9 @@ export interface ImportantDate {
   date: string; // YYYY-MM-DD
   notes?: string;
   last_notified_year?: number;
+  recurrence_rule?: string | null; // floating holiday rule, see utils/recurrence.ts
   contact_name?: string;
+  next_date?: string; // YYYY-MM-DD of the next occurrence (server-computed)
   days_until?: number;
 }
 

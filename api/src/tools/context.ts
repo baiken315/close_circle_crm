@@ -1,4 +1,5 @@
 import type { Database } from '../db.js';
+import { enrichDate } from '../recurrence.js';
 
 export async function getUserContext(_input: Record<string, never>, db: Database, userId: string) {
   const user = await db.queryOne<{ id: string; email: string; name: string }>(
@@ -29,23 +30,8 @@ export async function getUserContext(_input: Record<string, never>, db: Database
     [userId]
   );
 
-  // Compare against local midnight so a date falling today isn't rolled to next year
-  const midnight = new Date(today);
-  midnight.setHours(0, 0, 0, 0);
   const upcomingDates = allDates
-    .map((d) => {
-      const raw = d['date'];
-      const dateObj = raw instanceof Date ? raw : new Date(raw as string);
-      const month = dateObj.getUTCMonth();
-      const day = dateObj.getUTCDate();
-      const thisYear = new Date(midnight.getFullYear(), month, day);
-      if (thisYear < midnight) {
-        thisYear.setFullYear(midnight.getFullYear() + 1);
-      }
-      const daysUntil = Math.round((thisYear.getTime() - midnight.getTime()) / (1000 * 60 * 60 * 24));
-      const dateISO = `${dateObj.getUTCFullYear()}-${String(dateObj.getUTCMonth() + 1).padStart(2, '0')}-${String(dateObj.getUTCDate()).padStart(2, '0')}`;
-      return { ...d, date: dateISO, days_until: daysUntil };
-    })
+    .map((d) => enrichDate(d, today))
     .filter((d) => d.days_until <= 30)
     .sort((a, b) => a.days_until - b.days_until);
 

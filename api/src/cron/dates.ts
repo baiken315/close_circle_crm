@@ -1,5 +1,6 @@
 import type { Database, Env } from '../db.js';
 import { getEmailConfig, sendEmail } from '../notifications/email.js';
+import { daysUntil, normalizeDbDate } from '../recurrence.js';
 
 interface FCMServiceAccount {
   client_email: string;
@@ -122,22 +123,25 @@ export async function checkUpcomingDates(db: Database, env: Env): Promise<void> 
   const todayMonth = today.getMonth() + 1;
   const todayDay = today.getDate();
 
-  const todaysDates = await db.query<{
+  // Floating holidays (recurrence_rule) land on a different month/day each year, so the
+  // "is it today?" check runs in JS against every not-yet-notified date (a few hundred rows).
+  const candidates = await db.query<{
     id: string;
     user_id: string;
     title: string;
     date: string | Date;
+    recurrence_rule: string | null;
     notes: string | null;
     last_notified_year: number | null;
     contact_name: string;
   }>(
-    `SELECT d.id, d.user_id, d.title, d.date, d.notes, d.last_notified_year, c.full_name as contact_name
+    `SELECT d.id, d.user_id, d.title, d.date, d.recurrence_rule, d.notes, d.last_notified_year, c.full_name as contact_name
      FROM important_dates d
      JOIN contacts c ON d.contact_id = c.id
-     WHERE extract(month FROM d.date) = ? AND extract(day FROM d.date) = ?
-     AND (d.last_notified_year IS NULL OR d.last_notified_year != ?)`,
-    [todayMonth, todayDay, currentYear]
+     WHERE d.last_notified_year IS NULL OR d.last_notified_year != ?`,
+    [currentYear]
   );
+  const todaysDates = candidates.filter((d) => daysUntil(normalizeDbDate(d.date), d.recurrence_rule, today) === 0);
 
   console.log(`[dates] found ${todaysDates.length} date(s) for ${currentYear}-${String(todayMonth).padStart(2,'0')}-${String(todayDay).padStart(2,'0')}`);
   if (todaysDates.length === 0) return;
@@ -158,7 +162,8 @@ export async function checkUpcomingDates(db: Database, env: Env): Promise<void> 
   for (const date of todaysDates) {
     const dateObj = date.date instanceof Date ? date.date : new Date(date.date);
     const year = dateObj.getUTCFullYear();
-    const age = year && year > 1900 ? currentYear - year : null;
+    // A rule-based date's stored year is just a reference occurrence, not a birth year
+    const age = !date.recurrence_rule && year && year > 1900 ? currentYear - year : null;
 
     const title = `${date.title}: ${date.contact_name}`;
     const body = age

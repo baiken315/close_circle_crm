@@ -1,4 +1,5 @@
 import type { Database } from '../db.js';
+import { enrichDate } from '../recurrence.js';
 
 export async function searchContacts(input: { query: string }, db: Database, userId: string) {
   const pattern = `%${input.query}%`;
@@ -56,7 +57,7 @@ export async function getContact(input: { id: string }, db: Database, userId: st
     [input.id, userId]
   );
 
-  return { ...contact, contact_methods: methods, recent_interactions: interactions, important_dates: dates };
+  return { ...contact, contact_methods: methods, recent_interactions: interactions, important_dates: dates.map((d) => enrichDate(d)) };
 }
 
 export async function createContact(

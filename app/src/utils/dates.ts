@@ -1,4 +1,5 @@
 import { format, formatDistanceToNow, isToday, isTomorrow, isPast, addDays } from 'date-fns';
+import { nextOccurrence } from './recurrence';
 
 export function formatDate(date: string | Date): string {
   const d = typeof date === 'string' ? new Date(date) : date;
@@ -33,14 +34,11 @@ export function formatAnnualDate(dateStr: string): string {
   return format(d, 'MMMM d');
 }
 
-export function daysUntilNextAnnual(dateStr: string): number {
+// `rule` is an important date's recurrence_rule (floating holidays); null = same month/day yearly
+export function daysUntilNextAnnual(dateStr: string, rule?: string | null): number {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const [, month, day] = dateStr.slice(0, 10).split('-').map(Number);
-  const thisYear = new Date(today.getFullYear(), (month ?? 1) - 1, day ?? 1);
-  if (thisYear < today) {
-    thisYear.setFullYear(today.getFullYear() + 1);
-  }
+  const thisYear = nextOccurrence(dateStr, rule, today);
   // round, not ceil: a DST change between the two midnights adds/removes an hour
   return Math.round((thisYear.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }

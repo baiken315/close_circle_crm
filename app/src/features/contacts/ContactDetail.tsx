@@ -13,6 +13,8 @@ import { useAddImportantDate, useDeleteImportantDate, useUpdateImportantDate } f
 import { useCreateReminder } from '../../hooks/useReminders';
 import { toLocalDatetimeInput, to12hLocalInput, daysUntilNextAnnual } from '../../utils/dates';
 import { DatePickerModal } from '../../components/DatePickerModal';
+import { RecurrencePicker } from '../../components/RecurrencePicker';
+import { describeRule, nextOccurrence, toISODate } from '../../utils/recurrence';
 import { PhotoUploadModal } from '../../components/PhotoUploadModal';
 import { ShareExportModal } from '../../components/ShareExportModal';
 
@@ -90,11 +92,13 @@ export function ContactDetail({ contactId, onClose }: ContactDetailProps) {
   const [dateTitle, setDateTitle] = useState('Birthday');
   const [dateValue, setDateValue] = useState('');
   const [dateNotes, setDateNotes] = useState('');
+  const [dateRule, setDateRule] = useState<string | null>(null);
 
   // Date edit state
   const [editingDateId, setEditingDateId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDateValue, setEditDateValue] = useState('');
+  const [editDateRule, setEditDateRule] = useState<string | null>(null);
 
   // Reminder form state
   const [reminderTitle, setReminderTitle] = useState('');
@@ -132,12 +136,15 @@ export function ContactDetail({ contactId, onClose }: ContactDetailProps) {
     await addImportantDate.mutateAsync({
       contactId,
       title: dateTitle,
-      date: dateValue,
+      // A floating rule decides the date itself; send its next occurrence as the reference date
+      date: dateRule ? toISODate(nextOccurrence('', dateRule)) : dateValue,
       notes: dateNotes || undefined,
+      recurrence_rule: dateRule,
     });
     setIsDateOpen(false);
     setDateValue('');
     setDateNotes('');
+    setDateRule(null);
   };
 
   const handleCreateReminder = async (e: React.FormEvent) => {
@@ -359,31 +366,44 @@ export function ContactDetail({ contactId, onClose }: ContactDetailProps) {
             <div className="space-y-2">
               {contact.important_dates.map((d) => {
                 const datePart = (d.date ?? '').slice(0, 10);
-                const [dYear, dMonth, dDay] = datePart.split('-').map(Number);
-                const daysUntil = daysUntilNextAnnual(datePart);
-                const displayDate = datePart ? new Date(dYear, dMonth - 1, dDay) : null;
+                const daysUntil = daysUntilNextAnnual(datePart, d.recurrence_rule);
+                // Next occurrence (local) — for floating holidays the stored date is only a reference
+                const displayDate = datePart ? nextOccurrence(datePart, d.recurrence_rule) : null;
 
                 if (editingDateId === d.id) {
                   return (
                     <form key={d.id} onSubmit={async (e) => {
                       e.preventDefault();
-                      await updateImportantDate.mutateAsync({ contactId: d.contact_id, dateId: d.id, title: editTitle, date: editDateValue });
+                      await updateImportantDate.mutateAsync({
+                        contactId: d.contact_id,
+                        dateId: d.id,
+                        title: editTitle,
+                        date: editDateRule ? toISODate(nextOccurrence('', editDateRule)) : editDateValue,
+                        recurrence_rule: editDateRule,
+                      });
                       setEditingDateId(null);
-                    }} className="flex gap-2 items-center">
-                      <input type="text" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required
-                        className="flex-1 px-2 py-1.5 bg-slate-700 border border-slate-600 rounded-lg text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-accent/50" />
-                      <DateButton value={editDateValue} onPick={() => setPickerTarget('editDate')} placeholder="Select date..." compact />
-                      <button type="submit" disabled={updateImportantDate.isPending}
-                        className="px-2 py-1.5 bg-accent hover:bg-accent-400 text-white text-xs rounded-lg transition-colors disabled:opacity-50">Save</button>
-                      <button type="button" onClick={() => setEditingDateId(null)}
-                        className="px-2 py-1.5 text-slate-400 hover:text-slate-50 text-xs transition-colors">Cancel</button>
+                    }} className="space-y-2 bg-slate-800/60 border border-slate-700/50 rounded-lg p-2">
+                      <div className="flex gap-2 items-center">
+                        <input type="text" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required
+                          className="flex-1 min-w-0 px-2 py-1.5 bg-slate-700 border border-slate-600 rounded-lg text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-accent/50" />
+                        {!editDateRule && (
+                          <DateButton value={editDateValue} onPick={() => setPickerTarget('editDate')} placeholder="Select date..." compact />
+                        )}
+                      </div>
+                      <RecurrencePicker value={editDateRule} onChange={setEditDateRule} seedDate={editDateValue} />
+                      <div className="flex gap-2 justify-end">
+                        <button type="button" onClick={() => setEditingDateId(null)}
+                          className="px-2 py-1.5 text-slate-400 hover:text-slate-50 text-xs transition-colors">Cancel</button>
+                        <button type="submit" disabled={updateImportantDate.isPending || (!editDateRule && !editDateValue)}
+                          className="px-2 py-1.5 bg-accent hover:bg-accent-400 text-white text-xs rounded-lg transition-colors disabled:opacity-50">Save</button>
+                      </div>
                     </form>
                   );
                 }
 
                 return (
                   <div key={d.id} className="flex items-center justify-between text-sm">
-                    <div>
+                    <div title={d.recurrence_rule ? describeRule(d.recurrence_rule) : undefined}>
                       <span className="text-slate-200 font-medium">{d.title}</span>
                       <span className="text-slate-400 ml-2">
                         {displayDate ? format(displayDate, 'MMMM d') : ''}
@@ -393,7 +413,7 @@ export function ContactDetail({ contactId, onClose }: ContactDetailProps) {
                       <Badge variant={daysUntil <= 7 ? 'warning' : 'default'}>
                         {daysUntil === 0 ? 'Today!' : `in ${daysUntil} days`}
                       </Badge>
-                      <button onClick={() => { setEditingDateId(d.id); setEditTitle(d.title); setEditDateValue(datePart); }}
+                      <button onClick={() => { setEditingDateId(d.id); setEditTitle(d.title); setEditDateValue(datePart); setEditDateRule(d.recurrence_rule ?? null); }}
                         className="p-0.5 text-slate-600 hover:text-slate-300 transition-colors" title="Edit date">
                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -551,17 +571,23 @@ export function ContactDetail({ contactId, onClose }: ContactDetailProps) {
                     const datePart = (d.date ?? '').slice(0, 10);
                     const [y, m, day] = datePart.split('-').map(Number);
                     const displayDate = datePart ? new Date(y, m - 1, day) : null;
+                    const rule = d.recurrence_rule ?? null;
 
                     if (editingDateId === d.id) {
                       return (
                         <div key={d.id} className="flex gap-2 items-center bg-slate-700/40 px-3 py-2 rounded-lg">
                           <input type="text" value={editTitle} onChange={(e) => setEditTitle(e.target.value)}
                             className="flex-1 px-2 py-1 bg-slate-700 border border-slate-600 rounded text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-accent/50" />
-                          <DateButton value={editDateValue} onPick={() => setPickerTarget('editDate')} placeholder="Select date..." compact />
+                          {rule ? (
+                            <span className="flex-1 min-w-0 truncate text-slate-400 text-sm">{describeRule(rule)}</span>
+                          ) : (
+                            <DateButton value={editDateValue} onPick={() => setPickerTarget('editDate')} placeholder="Select date..." compact />
+                          )}
                           <button type="button" disabled={updateImportantDate.isPending}
                             onClick={async () => {
                               if (!editTitle.trim() || !editDateValue) return;
-                              await updateImportantDate.mutateAsync({ contactId: d.contact_id, dateId: d.id, title: editTitle, date: editDateValue });
+                              // Floating dates keep their rule — only the title changes here
+                              await updateImportantDate.mutateAsync({ contactId: d.contact_id, dateId: d.id, title: editTitle, ...(rule ? {} : { date: editDateValue }) });
                               setEditingDateId(null);
                             }}
                             className="px-2 py-1 bg-accent hover:bg-accent-400 text-white text-xs rounded transition-colors disabled:opacity-50">Save</button>
@@ -575,7 +601,7 @@ export function ContactDetail({ contactId, onClose }: ContactDetailProps) {
                       <div key={d.id} className="flex items-center justify-between text-sm bg-slate-700/40 px-3 py-2 rounded-lg">
                         <div>
                           <span className="text-slate-200 font-medium">{d.title}</span>
-                          <span className="text-slate-400 ml-2">{displayDate ? format(displayDate, 'MMMM d, yyyy') : ''}</span>
+                          <span className="text-slate-400 ml-2">{rule ? describeRule(rule) : displayDate ? format(displayDate, 'MMMM d, yyyy') : ''}</span>
                         </div>
                         <div className="flex items-center gap-1">
                           <button type="button"
@@ -711,9 +737,15 @@ export function ContactDetail({ contactId, onClose }: ContactDetailProps) {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-300 mb-1.5">Date</label>
-            <DateButton value={dateValue} onPick={() => setPickerTarget('date')} placeholder="Select date..." />
+            <label className="block text-sm font-medium text-slate-300 mb-1.5">Repeats</label>
+            <RecurrencePicker value={dateRule} onChange={setDateRule} seedDate={dateValue} />
           </div>
+          {!dateRule && (
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-1.5">Date</label>
+              <DateButton value={dateValue} onPick={() => setPickerTarget('date')} placeholder="Select date..." />
+            </div>
+          )}
           <div>
             <label className="block text-sm font-medium text-slate-300 mb-1.5">Notes (optional)</label>
             <input
@@ -726,7 +758,7 @@ export function ContactDetail({ contactId, onClose }: ContactDetailProps) {
           </div>
           <div className="flex gap-3 justify-end">
             <button type="button" onClick={() => setIsDateOpen(false)} className="px-4 py-2 text-slate-300 hover:text-slate-50">Cancel</button>
-            <button type="submit" disabled={addImportantDate.isPending} className="px-4 py-2 bg-accent hover:bg-accent-400 text-white rounded-lg transition-colors disabled:opacity-50">
+            <button type="submit" disabled={addImportantDate.isPending || (!dateRule && !dateValue)} className="px-4 py-2 bg-accent hover:bg-accent-400 text-white rounded-lg transition-colors disabled:opacity-50">
               {addImportantDate.isPending ? 'Saving...' : 'Add Date'}
             </button>
           </div>

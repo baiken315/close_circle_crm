@@ -3,7 +3,7 @@ import type { Database } from '../db.js';
 import { searchContacts, getContact, createContact, updateContact } from './contacts.js';
 import { listInteractions, logInteraction } from './interactions.js';
 import { listReminders, createReminder, completeReminder } from './reminders.js';
-import { listImportantDates, addImportantDate } from './dates.js';
+import { listImportantDates, addImportantDate, updateImportantDate } from './dates.js';
 import { getUserContext } from './context.js';
 
 // Tool definitions in OpenAI format (compatible with Groq)
@@ -188,16 +188,38 @@ export const TOOLS: OpenAI.ChatCompletionTool[] = [
     type: 'function',
     function: {
       name: 'add_important_date',
-      description: 'Add an important date for a contact (birthday, anniversary, etc.).',
+      description: 'Add an important date for a contact (birthday, anniversary, holiday, etc.). Dates repeat every year on the same month/day. For holidays that move each year (Thanksgiving, Mother\'s Day, Easter...) pass recurrence_rule instead of relying on a fixed date.',
       parameters: {
         type: 'object',
         properties: {
           contact_id: { type: 'string', description: 'Contact UUID' },
           title: { type: 'string', description: 'Event name (e.g., "Birthday", "Anniversary")' },
-          date: { type: 'string', description: 'Date in YYYY-MM-DD format' },
+          date: { type: 'string', description: 'Date in YYYY-MM-DD format. Required unless recurrence_rule is given.' },
           notes: { type: 'string', description: 'Optional notes' },
+          recurrence_rule: {
+            type: 'string',
+            description: 'Optional rule for dates that move each year. Formats: "nth:<month 1-12>:<sun|mon|tue|wed|thu|fri|sat>:<1-5 or -1 for last>" (Thanksgiving = nth:11:thu:4, Memorial Day = nth:5:mon:-1); "after:<month>:<day>:<weekday>" = first weekday on/after that day (US Election Day = after:11:2:tue); "easter:<day offset>" (Easter = easter:0, Good Friday = easter:-2).',
+          },
         },
-        required: ['contact_id', 'title', 'date'],
+        required: ['contact_id', 'title'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'update_important_date',
+      description: 'Edit an important date (title, date, notes, or its recurrence rule). Use list_important_dates to find the id. Set recurrence_rule to fix a holiday that moves each year; pass an empty string to clear it.',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Important date UUID' },
+          title: { type: 'string', description: 'New event name' },
+          date: { type: 'string', description: 'New date in YYYY-MM-DD format' },
+          notes: { type: 'string', description: 'New notes' },
+          recurrence_rule: { type: 'string', description: 'Same format as add_important_date.recurrence_rule; "" clears it' },
+        },
+        required: ['id'],
       },
     },
   },
@@ -238,6 +260,8 @@ export async function executeTool(
       return listImportantDates(input as { contact_id?: string }, db, userId);
     case 'add_important_date':
       return addImportantDate(input as Parameters<typeof addImportantDate>[0], db, userId);
+    case 'update_important_date':
+      return updateImportantDate(input as Parameters<typeof updateImportantDate>[0], db, userId);
     default:
       throw new Error(`Unknown tool: ${toolName}`);
   }
