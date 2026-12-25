@@ -89,3 +89,27 @@ export function createDb(_env?: Partial<Env>): Database {
   }
   return _database;
 }
+
+// Close the singleton DuckDB connection. DuckDB checkpoints the WAL into the main
+// database file on a clean close, so the server's shutdown handler calls this on
+// SIGTERM/SIGINT — that way `docker compose stop` (and backup.sh's copy of the file)
+// captures all committed data instead of leaving the latest writes stranded in the WAL.
+export async function closeDb(): Promise<void> {
+  if (_db) {
+    try {
+      const conn = await _db.connect();
+      try {
+        await conn.run('CHECKPOINT');
+      } finally {
+        await conn.close();
+      }
+    } catch (err) {
+      console.error('[db] CHECKPOINT during shutdown failed:', err);
+    }
+    try {
+      await _db.close();
+    } catch { /* ignore */ }
+    _db = null;
+    _dbPath = null;
+  }
+}

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { serve } from '@hono/node-server';
 import cron from 'node-cron';
 import app from './index.js';
-import { createDb, type Env } from './db.js';
+import { createDb, closeDb, type Env } from './db.js';
 import { checkDueReminders } from './cron/reminders.js';
 import { checkUpcomingDates } from './cron/dates.js';
 
@@ -99,12 +99,12 @@ async function runMigrations(): Promise<void> {
 
 runMigrations()
   .then(() => {
-    serve({ fetch: app.fetch, port: PORT }, (info) => {
+    const server = serve({ fetch: app.fetch, port: PORT }, (info) => {
       console.log(`Close Circle API running at http://localhost:${info.port}`);
     });
 
     // Run every 5 minutes
-    cron.schedule('*/5 * * * *', async () => {
+    const cronTask = cron.schedule('*/5 * * * *', async () => {
       console.log(`[cron] checking reminders and dates at ${new Date().toISOString()}`);
       const db = createDb(env);
       try {
@@ -117,6 +117,32 @@ runMigrations()
         console.error('[cron] error:', err);
       }
     });
+
+    // Graceful shutdown: stop the cron + HTTP server, then close DuckDB so the WAL is
+    // checkpointed into the main database file. Without this, `docker compose stop`
+    // (used by backup.sh) kills the process and the backup copies a file missing the
+    // latest writes. Docker sends SIGTERM and allows ~10s before SIGKILL.
+    let shuttingDown = false;
+    const shutdown = async (signal: string) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      console.log(`[shutdown] ${signal} received — stopping cron, HTTP server, and DuckDB ...`);
+      cronTask.stop();
+      try {
+        server.close();
+      } catch (err) {
+        console.error('[shutdown] error closing HTTP server:', err);
+      }
+      try {
+        await closeDb();
+        console.log('[shutdown] DuckDB closed (WAL checkpointed)');
+      } catch (err) {
+        console.error('[shutdown] error closing DuckDB:', err);
+      }
+      process.exit(0);
+    };
+    process.on('SIGTERM', () => void shutdown('SIGTERM'));
+    process.on('SIGINT', () => void shutdown('SIGINT'));
   })
   .catch(err => {
     console.error('[startup] migration failed, refusing to start:', err);
