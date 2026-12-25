@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createDb } from '../db.js';
 import { createToken, hashPassword, verifyPassword, safeEqual } from '../auth.js';
 import type { AppContext } from '../auth.js';
+import { parseSettings } from '../notifications/prefs.js';
 
 export const usersRouter = new Hono<AppContext>();
 
@@ -42,8 +43,25 @@ const PreferencesSchema = z.object({
   font_family: z.string().optional(),
   layout: z.enum(['compact', 'default', 'cozy']).optional(),
   custom_css: z.string().optional(),
-  settings: z.record(z.unknown()).optional(),
+  // Shallow-merged into the stored settings, so a PATCH only touches the keys it sends
+  settings: z
+    .object({
+      notifications: z
+        .object({
+          dates: z.enum(['all', 'mine', 'off']),
+          reminders: z.boolean(),
+        })
+        .partial()
+        .optional(),
+    })
+    .passthrough()
+    .optional(),
 });
+
+// settings is a DuckDB JSON column (returned as a string) — hand clients an object
+function withParsedSettings<T extends Record<string, unknown>>(prefs: T | null) {
+  return prefs ? { ...prefs, settings: parseSettings(prefs['settings']) } : prefs;
+}
 
 // POST /api/auth/login
 usersRouter.post('/auth/login', async (c) => {
@@ -101,7 +119,7 @@ usersRouter.post('/auth/login', async (c) => {
     data: {
       token,
       user: { id: user.id, email: user.email, name: user.name },
-      preferences: prefs,
+      preferences: withParsedSettings(prefs),
     },
   });
 });
@@ -130,7 +148,7 @@ usersRouter.get('/users/me', async (c) => {
     [userId]
   );
 
-  return c.json({ data: { ...user, preferences: prefs } });
+  return c.json({ data: { ...user, preferences: withParsedSettings(prefs) } });
 });
 
 // PATCH /api/users/me/preferences
@@ -154,18 +172,34 @@ usersRouter.patch('/users/me/preferences', async (c) => {
   if (updates.font_family !== undefined) { fields.push('font_family = ?'); values.push(updates.font_family); }
   if (updates.layout !== undefined) { fields.push('layout = ?'); values.push(updates.layout); }
   if (updates.custom_css !== undefined) { fields.push('custom_css = ?'); values.push(updates.custom_css); }
-  if (updates.settings !== undefined) { fields.push('settings = ?'); values.push(JSON.stringify(updates.settings)); }
+
+  await db.execute(
+    `INSERT INTO user_preferences (user_id) VALUES (?) ON CONFLICT (user_id) DO NOTHING`,
+    [userId]
+  );
+
+  if (updates.settings !== undefined) {
+    const current = await db.queryOne<{ settings: unknown }>(
+      'SELECT settings FROM user_preferences WHERE user_id = ?',
+      [userId]
+    );
+    const existing = parseSettings(current?.settings);
+    const merged: Record<string, unknown> = { ...existing, ...updates.settings };
+    if (updates.settings.notifications) {
+      merged['notifications'] = {
+        ...(existing['notifications'] as Record<string, unknown> | undefined),
+        ...updates.settings.notifications,
+      };
+    }
+    fields.push('settings = ?');
+    values.push(JSON.stringify(merged));
+  }
 
   if (fields.length === 0) {
     return c.json({ error: 'No fields to update' }, 400);
   }
 
   values.push(userId);
-
-  await db.execute(
-    `INSERT INTO user_preferences (user_id) VALUES (?) ON CONFLICT (user_id) DO NOTHING`,
-    [userId]
-  );
 
   await db.execute(
     `UPDATE user_preferences SET ${fields.join(', ')} WHERE user_id = ?`,
@@ -177,7 +211,7 @@ usersRouter.patch('/users/me/preferences', async (c) => {
     [userId]
   );
 
-  return c.json({ data: prefs });
+  return c.json({ data: withParsedSettings(prefs) });
 });
 
 // POST /api/auth/register (for first-time setup)

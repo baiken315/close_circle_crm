@@ -6,7 +6,7 @@ import { api } from '../../lib/api';
 import { useUIStore } from '../../stores/ui';
 import { ExportModal } from '../../components/ExportModal';
 import { ImportModal } from '../../components/ImportModal';
-import type { User, UserPreferences } from '../../types';
+import type { DateNotifyMode, User, UserPreferences } from '../../types';
 
 const ACCENT_PRESETS = [
   { label: 'Violet', value: '250,84%,60%' },
@@ -67,6 +67,10 @@ export function SettingsPage() {
   const handlePreferenceChange = (data: Partial<UserPreferences>) => {
     updatePrefs.mutate(data);
   };
+
+  // Server merges settings.notifications, so only the changed key is sent
+  const dateNotify: DateNotifyMode = prefs?.settings?.notifications?.dates ?? 'all';
+  const reminderNotify = prefs?.settings?.notifications?.reminders ?? true;
 
   const handleChangePassword = async () => {
     setPasswordMsg(null);
@@ -365,6 +369,53 @@ export function SettingsPage() {
             )}
           </div>
         )}
+
+        <div className="mt-4 pt-4 border-t border-slate-700/50 space-y-4">
+          <div>
+            <p className="text-sm text-slate-300">Important dates</p>
+            <p className="text-xs text-slate-500 mt-0.5 mb-2">Birthdays, anniversaries and holidays, on the day</p>
+            <div className="flex gap-3">
+              {([
+                ['all', 'All dates', 'Shared contacts + your private ones'],
+                ['mine', 'Only mine', 'Dates you added'],
+                ['off', 'Off', 'No date notifications'],
+              ] as const).map(([mode, label, hint]) => (
+                <button
+                  key={mode}
+                  onClick={() => handlePreferenceChange({ settings: { notifications: { dates: mode } } })}
+                  className={`flex-1 px-2 py-2.5 rounded-xl border text-sm font-medium transition-colors ${
+                    dateNotify === mode
+                      ? 'bg-accent/10 border-accent/40 text-slate-100'
+                      : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-500'
+                  }`}
+                >
+                  {label}
+                  <span className="block text-xs font-normal text-slate-500 mt-0.5">{hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="text-sm text-slate-300">Reminders</p>
+            <p className="text-xs text-slate-500 mt-0.5 mb-2">Reminders you created, when they come due</p>
+            <div className="flex gap-3">
+              {([[true, 'On'], [false, 'Off']] as const).map(([on, label]) => (
+                <button
+                  key={label}
+                  onClick={() => handlePreferenceChange({ settings: { notifications: { reminders: on } } })}
+                  className={`flex-1 py-2.5 rounded-xl border text-sm font-medium transition-colors ${
+                    reminderNotify === on
+                      ? 'bg-accent/10 border-accent/40 text-slate-100'
+                      : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-500'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </Section>
 
       {/* Export */}

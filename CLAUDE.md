@@ -284,12 +284,19 @@ All FCM sends happen server-side in the in-process `node-cron` job (every 5 minu
 Cron: every 5 minutes (node-cron in api/src/server.ts)
   → Query reminders WHERE due_date BETWEEN now-5m AND now AND completed = false
   → Query important_dates WHERE date matches today (yearly) AND last_notified_year != current_year
-  → For each hit: look up device_tokens for user_id
+  → For each hit: pick recipients per user_preferences.settings.notifications (see below), look up their device_tokens
   → POST to FCM HTTP v1: https://fcm.googleapis.com/v1/projects/{project}/messages:send
   → Use service account key from Worker secret (GOOGLE_SERVICE_ACCOUNT_JSON)
   → On UNREGISTERED error: delete token from device_tokens
   → Update last_notified_year for important_dates on success
 ```
+
+### Who gets notified
+Per-user choice in Settings, stored in `user_preferences.settings.notifications` (helpers in `api/src/notifications/prefs.ts`):
+- `dates`: `'all'` (default) = every date on a contact the user can see (shared + their own private), `'mine'` = only dates they added, `'off'`.
+- `reminders`: `true` (default) / `false`. Reminders only ever go to their creator.
+
+Push payloads are data-only and carry a stable `tag` (`date-<id>-<year>`, or the reminder id) so a repeated delivery replaces rather than stacks. The service worker (`app/src/sw.ts`) shows them via Firebase's `onBackgroundMessage` only — **don't add a raw `push` listener**; Firebase already registers one, and a second handler displays every notification twice.
 
 ### Reminder completion from notification
 Notifications for reminders include a "Mark Complete" action. Implementation:

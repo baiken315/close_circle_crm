@@ -1,6 +1,7 @@
 import type { Database, Env } from '../db.js';
 import { generateHmac } from '../routes/notifications.js';
 import { getEmailConfig, sendEmail } from '../notifications/email.js';
+import { loadAllNotificationPrefs, DEFAULT_NOTIFICATION_PREFS } from '../notifications/prefs.js';
 
 interface FCMServiceAccount {
   client_email: string;
@@ -100,7 +101,7 @@ async function sendFCMNotification(
           // Data-only messages use FCM's background data wakeup path, which is
           // more reliable on Android Chrome than notification messages (which try
           // to render natively and can be silently dropped when Chrome is frozen).
-          // The SW's onBackgroundMessage / raw push handler displays the notification.
+          // The SW's onBackgroundMessage handler displays the notification.
           android: { priority: 'HIGH' },
           webpush: { headers: { Urgency: 'high' } },
         },
@@ -152,6 +153,7 @@ export async function checkDueReminders(db: Database, env: Env): Promise<void> {
 
   const apiBase = process.env['API_BASE_URL'] ?? 'https://close-circle-v2.onrender.com';
   const emailConfig = getEmailConfig();
+  const prefs = await loadAllNotificationPrefs(db);
 
   // Only bother getting an FCM token if we have credentials
   let accessToken: string | null = null;
@@ -177,8 +179,9 @@ export async function checkDueReminders(db: Database, env: Env): Promise<void> {
     );
     const completionUrl = `${apiBase}/api/reminders/${reminder.id}/complete?token=${completionToken}`;
 
-    // --- FCM push ---
-    if (accessToken && serviceAccount) {
+    // --- FCM push --- (reminders only ever go to their creator, if they want them)
+    const wantsPush = (prefs.get(reminder.user_id) ?? DEFAULT_NOTIFICATION_PREFS).reminders;
+    if (accessToken && serviceAccount && wantsPush) {
       const deviceTokens = await db.query<{ id: string; token: string }>(
         'SELECT id, token FROM device_tokens WHERE user_id = ?',
         [reminder.user_id]

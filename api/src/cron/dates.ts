@@ -1,6 +1,7 @@
 import type { Database, Env } from '../db.js';
 import { getEmailConfig, sendEmail } from '../notifications/email.js';
 import { daysUntil, normalizeDbDate } from '../recurrence.js';
+import { loadAllNotificationPrefs, type NotificationPrefs } from '../notifications/prefs.js';
 
 interface FCMServiceAccount {
   client_email: string;
@@ -90,7 +91,8 @@ async function sendFCMNotification(
       body: JSON.stringify({
         message: {
           token,
-          data: { _title: title, _body: body },
+          // tag is stable per date+year, so a repeated delivery replaces rather than stacks
+          data: { _title: title, _body: body, tag },
           // Pure data-only message — no webpush.notification block.
           // Data-only messages use FCM's background data wakeup path, which is
           // more reliable on Android Chrome than notification messages.
@@ -117,6 +119,21 @@ async function sendFCMNotification(
   return true;
 }
 
+// Users to push a date to: anyone who can see the contact (shared, or their own private
+// contact) and whose preference covers it — 'all', or 'mine' when they added the date.
+function dateRecipients(
+  date: { user_id: string; contact_owner: string; is_private: boolean | null },
+  prefs: Map<string, NotificationPrefs>,
+): string[] {
+  const recipients: string[] = [];
+  for (const [userId, p] of prefs) {
+    const visible = !date.is_private || date.contact_owner === userId;
+    if (!visible) continue;
+    if (p.dates === 'all' || (p.dates === 'mine' && date.user_id === userId)) recipients.push(userId);
+  }
+  return recipients;
+}
+
 export async function checkUpcomingDates(db: Database, env: Env): Promise<void> {
   const today = new Date();
   const currentYear = today.getFullYear();
@@ -134,8 +151,11 @@ export async function checkUpcomingDates(db: Database, env: Env): Promise<void> 
     notes: string | null;
     last_notified_year: number | null;
     contact_name: string;
+    contact_owner: string;
+    is_private: boolean | null;
   }>(
-    `SELECT d.id, d.user_id, d.title, d.date, d.recurrence_rule, d.notes, d.last_notified_year, c.full_name as contact_name
+    `SELECT d.id, d.user_id, d.title, d.date, d.recurrence_rule, d.notes, d.last_notified_year,
+            c.full_name as contact_name, c.user_id as contact_owner, c.is_private
      FROM important_dates d
      JOIN contacts c ON d.contact_id = c.id
      WHERE d.last_notified_year IS NULL OR d.last_notified_year != ?`,
@@ -147,6 +167,7 @@ export async function checkUpcomingDates(db: Database, env: Env): Promise<void> 
   if (todaysDates.length === 0) return;
 
   const emailConfig = getEmailConfig();
+  const prefs = await loadAllNotificationPrefs(db);
 
   let accessToken: string | null = null;
   let serviceAccount: FCMServiceAccount | null = null;
@@ -172,14 +193,16 @@ export async function checkUpcomingDates(db: Database, env: Env): Promise<void> 
     const tag = `date-${date.id}-${currentYear}`;
 
     // --- FCM push ---
-    if (accessToken && serviceAccount) {
+    const recipients = dateRecipients(date, prefs);
+    if (accessToken && serviceAccount && recipients.length > 0) {
+      const placeholders = recipients.map(() => '?').join(', ');
       const deviceTokens = await db.query<{ id: string; token: string }>(
-        'SELECT id, token FROM device_tokens WHERE user_id = ?',
-        [date.user_id]
+        `SELECT id, token FROM device_tokens WHERE user_id IN (${placeholders})`,
+        recipients
       );
 
       if (deviceTokens.length === 0) {
-        console.log(`[dates] no device tokens for user ${date.user_id}, skipping date ${date.id}`);
+        console.log(`[dates] no device tokens for ${recipients.length} recipient(s), skipping date ${date.id}`);
       }
 
       for (const deviceToken of deviceTokens) {

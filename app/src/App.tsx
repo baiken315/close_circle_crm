@@ -8,6 +8,7 @@ import { DatesPage } from './features/dates/DatesPage';
 import { ChatPage } from './features/chat/ChatPage';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { isAuthenticated, clearAuth } from './lib/auth';
+import { useUIStore } from './stores/ui';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!isAuthenticated()) {
@@ -51,8 +52,12 @@ async function setupForegroundNotifications(): Promise<(() => void) | undefined>
       });
       if (token) {
         await api.put('/api/device-tokens', { token, platform: 'web' });
+      } else {
+        console.warn('[FCM] getToken returned no token — push may not be registered on this device');
       }
-    } catch {}
+    } catch (err) {
+      console.error('[FCM] device token registration failed:', err);
+    }
     const unsubscribe = onMessage(messaging, (payload) => {
       const data = (payload.data ?? {}) as Record<string, string>;
       const title = data['_title'] || 'Close Circle';
@@ -62,7 +67,7 @@ async function setupForegroundNotifications(): Promise<(() => void) | undefined>
         body: completionUrl ? body + '\nTap to mark complete' : body,
         icon: '/icons/icon-192x192.png',
         badge: '/icons/badge-72x72.png',
-        tag: data['reminderId'] || ('notification-' + Date.now()),
+        tag: data['tag'] || data['reminderId'] || ('notification-' + Date.now()),
         data,
         requireInteraction: true,
         vibrate: [200, 100, 200],
@@ -76,11 +81,18 @@ async function setupForegroundNotifications(): Promise<(() => void) | undefined>
 }
 
 export function App() {
+  const setNotificationPermission = useUIStore((s) => s.setNotificationPermission);
   useEffect(() => {
+    // Sync the settings banner with the browser's real permission on load. The store
+    // value isn't persisted, so without this it stays 'unknown' (rendering "Enable")
+    // even when notifications are already granted — e.g. after a phone reboot.
+    if ('Notification' in window) {
+      setNotificationPermission(Notification.permission);
+    }
     let unsubscribe: (() => void) | undefined;
     void setupForegroundNotifications().then(u => { unsubscribe = u; });
     return () => unsubscribe?.();
-  }, []);
+  }, [setNotificationPermission]);
 
   return (
     <Routes>

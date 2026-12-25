@@ -13,7 +13,18 @@ export interface UserPreferences {
   font_family: string;
   layout: 'compact' | 'default' | 'cozy';
   custom_css?: string;
-  settings?: Record<string, unknown>;
+  settings?: UserSettings;
+}
+
+// Who gets push for important dates: everything visible to me / only dates I added / none
+export type DateNotifyMode = 'all' | 'mine' | 'off';
+
+export interface UserSettings {
+  notifications?: {
+    dates?: DateNotifyMode; // default 'all'
+    reminders?: boolean; // default true
+  };
+  [key: string]: unknown;
 }
 
 export interface ContactMethod {

@@ -32,7 +32,8 @@ function buildAndShowNotification(data: Record<string, string>) {
     body: completionUrl ? body + '\nTap to mark complete' : body,
     icon: '/icons/icon-192x192.png',
     badge: '/icons/badge-72x72.png',
-    tag: data['reminderId'] || ('notification-' + Date.now()),
+    // Stable tag (date-<id>-<year> / reminder id) so a re-delivered push replaces, not stacks
+    tag: data['tag'] || data['reminderId'] || ('notification-' + Date.now()),
     data,
     requireInteraction: true,
     vibrate: [200, 100, 200],
@@ -40,24 +41,13 @@ function buildAndShowNotification(data: Record<string, string>) {
   } as NotificationOptions);
 }
 
-// Background / closed — Firebase routes here
+// Background / closed — Firebase routes here. (When the app is open and visible, Firebase
+// hands the message to the page's onMessage handler in App.tsx instead.)
+// Don't add a raw self.addEventListener('push') handler: getMessaging() already registers
+// one that drives onBackgroundMessage, so a second handler shows every push twice.
 onBackgroundMessage(messaging, (payload) => {
   const data = (payload.data ?? {}) as Record<string, string>;
   return buildAndShowNotification(data);
-});
-
-// Raw push fallback — catches anything Firebase doesn't route to onBackgroundMessage
-self.addEventListener('push', (event) => {
-  if (!event.data) return;
-  try {
-    const payload = event.data.json() as { data?: Record<string, string> };
-    const data = payload.data ?? {};
-    if (data['_title'] || data['title']) {
-      event.waitUntil(buildAndShowNotification(data));
-    }
-  } catch {
-    // unparseable push — ignore
-  }
 });
 
 // Notification click — default tap completes reminder; 'open' action just navigates
