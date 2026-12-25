@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 import { ContactCard } from '../../components/ContactCard';
 import { ContactDetail } from './ContactDetail';
@@ -48,13 +49,46 @@ function sortContacts(contacts: Contact[], sortBy: SortBy): Contact[] {
 }
 
 export function ContactsPage() {
+  // Contact detail is route-driven (contacts/:contactId), not store-driven,
+  // so the back gesture / browser back has a real history entry to pop and
+  // deep links + refresh work. The list + desktop pane stay mounted.
+  const { contactId: selectedContactId } = useParams<{ contactId?: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
   const {
     searchQuery, setSearchQuery,
-    selectedContactId, setSelectedContactId,
     activeGroups, toggleGroup, clearGroups,
     sortBy, setSortBy,
     selectedIds, toggleSelected, selectAll, clearSelection,
   } = useContactsStore();
+
+  // Open a contact, remembering where to return to (list or Dates page).
+  // Switching between contacts replaces the current detail entry so back
+  // always lands on the originating page, not on the previous contact.
+  const handleOpenContact = (id: string) => {
+    if (selectedContactId) {
+      // Already on a detail entry: replace it, preserving returnTo only if
+      // one was set by a real push from another page. A direct load has no
+      // previous entry, so keep state empty and let handleCloseContact
+      // fall back to /contacts instead of a dead-end navigate(-1).
+      const returnTo = (location.state as { returnTo?: string } | null)?.returnTo;
+      navigate(`/contacts/${id}`, {
+        replace: true,
+        state: returnTo ? { returnTo } : undefined,
+      });
+    } else {
+      navigate(`/contacts/${id}`, { state: { returnTo: location.pathname } });
+    }
+  };
+
+  const handleCloseContact = () => {
+    if ((location.state as { returnTo?: string } | null)?.returnTo) {
+      navigate(-1);
+    } else {
+      // Direct load / refresh of /contacts/:id — no in-app history to go back to.
+      navigate('/contacts', { replace: true });
+    }
+  };
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
@@ -99,8 +133,8 @@ export function ContactsPage() {
 
   return (
     <div className="flex h-full">
-      {/* Left: Contact list */}
-      <div className="w-full md:w-80 lg:w-96 flex flex-col border-r border-slate-700/50 shrink-0">
+      {/* Left: Contact list (hidden on mobile while a contact detail is open) */}
+      <div className={`${selectedContactId && !isSelecting ? 'hidden md:flex' : 'flex'} w-full md:w-80 lg:w-96 flex-col border-r border-slate-700/50 shrink-0`}>
         {/* Header */}
         <div className="p-4 border-b border-slate-700/50 space-y-3">
           {/* Title row */}
@@ -289,9 +323,11 @@ export function ContactsPage() {
                   onCheck={toggleSelected}
                   activeGroups={activeGroups}
                   onGroupClick={toggleGroup}
-                  onClick={() => setSelectedContactId(
-                    contact.id === selectedContactId ? null : contact.id
-                  )}
+                  onClick={() => {
+                    // Clicking the already-open contact is a no-op; opening one
+                    // pushes a history entry so back returns to the list.
+                    if (contact.id !== selectedContactId) handleOpenContact(contact.id);
+                  }}
                 />
               ))}
             </div>
@@ -305,7 +341,7 @@ export function ContactsPage() {
           <div className="h-full overflow-y-auto w-full">
             <ContactDetail
               contactId={selectedContactId}
-              onClose={() => setSelectedContactId(null)}
+              onClose={handleCloseContact}
             />
           </div>
         ) : (
@@ -322,12 +358,14 @@ export function ContactsPage() {
         )}
       </div>
 
-      {/* Mobile: Contact detail as full-screen overlay */}
+      {/* Mobile: Contact detail in-flow (list is hidden above while open).
+          In-flow, not a fixed overlay, so the browser back gesture pops the
+          /contacts/:contactId history entry and returns to the list. */}
       {selectedContactId && !isSelecting && (
-        <div className="md:hidden fixed inset-0 z-40 bg-slate-900 overflow-y-auto">
+        <div className="md:hidden flex-1 overflow-hidden">
           <ContactDetail
             contactId={selectedContactId}
-            onClose={() => setSelectedContactId(null)}
+            onClose={handleCloseContact}
           />
         </div>
       )}
@@ -338,7 +376,7 @@ export function ContactsPage() {
           onSubmit={async (data) => {
             const created = await createContact.mutateAsync(data);
             setIsCreateOpen(false);
-            setSelectedContactId(created.id);
+            handleOpenContact(created.id);
           }}
           onCancel={() => setIsCreateOpen(false)}
           isLoading={createContact.isPending}

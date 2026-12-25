@@ -96,6 +96,7 @@ export function App() {
       >
         <Route index element={<Navigate to='/contacts' replace />} />
         <Route path='contacts' element={<ContactsPage />} />
+        <Route path='contacts/:contactId' element={<ContactsPage />} />
         <Route path='reminders' element={<RemindersPage />} />
         <Route path='dates' element={<DatesPage />} />
         <Route path='chat' element={<ChatPage />} />

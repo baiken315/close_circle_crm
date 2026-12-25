@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { Modal } from '../../components/Modal';
 import { EmptyState } from '../../components/EmptyState';
@@ -10,7 +11,6 @@ import { useAllDates, useAddImportantDate } from '../../hooks/useDates';
 import { useCreateReminder } from '../../hooks/useReminders';
 import { toLocalDatetimeInput } from '../../utils/dates';
 import { nextOccurrence as nextAnnualOccurrence, describeRule } from '../../utils/recurrence';
-import { useContactsStore } from '../../stores/contacts';
 import type { ImportantDate, Reminder } from '../../types';
 
 // Next occurrence of an annual date from today at 9am (floating holidays resolve via their rule).
@@ -31,13 +31,13 @@ function turningAge(date: ImportantDate): number | null {
 interface DateRowProps {
   date: ImportantDate;
   onSetReminder: (date: ImportantDate) => void;
+  onOpenContact: (contactId: string) => void;
 }
 
-function DateRow({ date, onSetReminder }: DateRowProps) {
+function DateRow({ date, onSetReminder, onOpenContact }: DateRowProps) {
   const isToday = date.days_until === 0;
   const isSoon = (date.days_until ?? 999) <= 7;
   const isUpcoming = (date.days_until ?? 999) <= 30;
-  const openContact = useContactsStore((s) => s.openContact);
 
   // Next occurrence (local) — for floating holidays the stored date is only a reference
   const localDate = nextOccurrence(date);
@@ -70,7 +70,7 @@ function DateRow({ date, onSetReminder }: DateRowProps) {
         {/* Mobile: name and title stack so the title can wrap; sm+: single line */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2">
           <button
-            onClick={() => openContact(date.contact_id)}
+            onClick={() => onOpenContact(date.contact_id)}
             className="self-start max-w-full text-left font-medium text-slate-100 truncate hover:text-accent hover:underline transition-colors"
             title="View contact"
           >
@@ -117,6 +117,13 @@ export function DatesPage() {
   const { data, isLoading } = useAllDates(365);
   const addDate = useAddImportantDate();
   const createReminder = useCreateReminder();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  // Real route navigation (with returnTo state) so back returns here,
+  // not to the Contacts list.
+  const openContact = (contactId: string) =>
+    navigate(`/contacts/${contactId}`, { state: { returnTo: location.pathname } });
 
   const reminderOpen = reminderDate !== null;
 
@@ -180,7 +187,7 @@ export function DatesPage() {
                 Coming Up (Next 90 days)
               </h2>
               <div className="space-y-2">
-                {upcoming.map((d) => <DateRow key={d.id} date={d} onSetReminder={setReminderDate} />)}
+                {upcoming.map((d) => <DateRow key={d.id} date={d} onSetReminder={setReminderDate} onOpenContact={openContact} />)}
               </div>
             </div>
           )}
@@ -192,7 +199,7 @@ export function DatesPage() {
                 All Dates
               </h2>
               <div className="space-y-2">
-                {laterDates.map((d) => <DateRow key={d.id} date={d} onSetReminder={setReminderDate} />)}
+                {laterDates.map((d) => <DateRow key={d.id} date={d} onSetReminder={setReminderDate} onOpenContact={openContact} />)}
               </div>
             </div>
           )}

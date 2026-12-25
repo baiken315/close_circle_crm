@@ -174,6 +174,18 @@ export function ContactDetail({ contactId, onClose }: ContactDetailProps) {
       {/* Header */}
       <div className="flex items-start justify-between p-6 border-b border-slate-700/50">
         <div className="flex items-start gap-4">
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="md:hidden shrink-0 p-2 -ml-2 rounded-lg text-slate-400 hover:text-slate-50 hover:bg-slate-700 transition-colors"
+              title="Back"
+              aria-label="Back"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+          )}
           <Avatar name={contact.full_name} size="lg" contactId={contact.id} photo_path={contact.photo_path} />
           <div>
             <div className="flex items-center gap-2">
@@ -245,7 +257,9 @@ export function ContactDetail({ contactId, onClose }: ContactDetailProps) {
           {onClose && (
             <button
               onClick={onClose}
-              className="p-2 rounded-lg text-slate-400 hover:text-slate-50 hover:bg-slate-700 transition-colors"
+              className="hidden md:block p-2 rounded-lg text-slate-400 hover:text-slate-50 hover:bg-slate-700 transition-colors"
+              title="Close"
+              aria-label="Close"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
