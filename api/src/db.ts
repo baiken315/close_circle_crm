@@ -6,7 +6,9 @@ export interface Env {
   GOOGLE_SERVICE_ACCOUNT_JSON: string;
   FCM_PROJECT_ID: string;
   COMPLETION_SECRET: string;
-  GROQ_API_KEY: string;
+  LLM_BASE_URL: string;
+  LLM_MODEL: string;
+  LLM_API_KEY: string;
 }
 
 // Singleton connection — reuse across requests within the same process

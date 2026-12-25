@@ -6,7 +6,7 @@ import { listReminders, createReminder, completeReminder } from './reminders.js'
 import { listImportantDates, addImportantDate, updateImportantDate } from './dates.js';
 import { getUserContext } from './context.js';
 
-// Tool definitions in OpenAI format (compatible with Groq)
+// Tool definitions in OpenAI format (compatible with local llama.cpp)
 export const TOOLS: OpenAI.ChatCompletionTool[] = [
   {
     type: 'function',

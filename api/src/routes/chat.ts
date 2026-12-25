@@ -8,7 +8,10 @@ import type { AppContext } from '../auth.js';
 export const chatRouter = new Hono<AppContext>();
 
 const MAX_HISTORY_MESSAGES = 20;
-const MODEL = 'openai/gpt-oss-120b';
+// Local LLM via llama-swap (OpenAI-compatible). Env-driven so the model can
+// be swapped without a code change; defaults are the always-warm Gemma on
+// the Strix Halo. No cloud key required — a dummy key satisfies the SDK.
+const MODEL = process.env['LLM_MODEL'] ?? 'gemma-4-26b';
 
 function getSystemPrompt(userName: string): string {
   const today = new Date().toISOString().split('T')[0];
@@ -154,9 +157,9 @@ chatRouter.post('/sessions/:id/messages', async (c) => {
     { role: 'user', content: userMessage },
   ];
 
-  const groq = new OpenAI({
-    apiKey: process.env['GROQ_API_KEY'] ?? '',
-    baseURL: 'https://api.groq.com/openai/v1',
+  const llm = new OpenAI({
+    apiKey: process.env['LLM_API_KEY'] ?? 'local',
+    baseURL: process.env['LLM_BASE_URL'] ?? 'http://localhost:8080/v1',
   });
 
   // SSE streaming response
@@ -176,7 +179,7 @@ chatRouter.post('/sessions/:id/messages', async (c) => {
 
           // Agentic loop
           while (true) {
-            const response = await groq.chat.completions.create({
+            const response = await llm.chat.completions.create({
               model: MODEL,
               max_tokens: 4096,
               messages: currentMessages,

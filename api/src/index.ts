@@ -64,7 +64,9 @@ app.post('/api/cron/run', async (c) => {
     COMPLETION_SECRET: process.env['COMPLETION_SECRET'] ?? '',
     GOOGLE_SERVICE_ACCOUNT_JSON: process.env['GOOGLE_SERVICE_ACCOUNT_JSON'] ?? '{}',
     FCM_PROJECT_ID: process.env['FCM_PROJECT_ID'] ?? '',
-    GROQ_API_KEY: process.env['GROQ_API_KEY'] ?? '',
+    LLM_BASE_URL: process.env['LLM_BASE_URL'] ?? '',
+  LLM_MODEL: process.env['LLM_MODEL'] ?? '',
+  LLM_API_KEY: process.env['LLM_API_KEY'] ?? '',
   };
   const db = createDb(env);
   console.log(`[cron/manual] triggered at ${new Date().toISOString()}`);

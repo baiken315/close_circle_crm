@@ -17,7 +17,9 @@ const env: Env = {
   COMPLETION_SECRET: process.env['COMPLETION_SECRET'] ?? '',
   GOOGLE_SERVICE_ACCOUNT_JSON: process.env['GOOGLE_SERVICE_ACCOUNT_JSON'] ?? '',
   FCM_PROJECT_ID: process.env['FCM_PROJECT_ID'] ?? '',
-  GROQ_API_KEY: process.env['GROQ_API_KEY'] ?? '',
+  LLM_BASE_URL: process.env['LLM_BASE_URL'] ?? '',
+  LLM_MODEL: process.env['LLM_MODEL'] ?? '',
+  LLM_API_KEY: process.env['LLM_API_KEY'] ?? '',
 };
 
 // Refuse to start with missing/weak secrets — an empty JWT_SECRET or COMPLETION_SECRET

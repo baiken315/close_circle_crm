@@ -14,7 +14,7 @@ Built on **Node.js + Hono** · **DuckDB (local file)** · **React 18 + Vite** ·
 - Interaction log per contact (type, date, notes) with edit/delete
 - Reminders — standalone or linked to a contact, with day-interval or annual recurrence
 - Important dates — birthdays, anniversaries, with "Turning N" and day-of push notifications
-- AI chat (Groq, via the `openai` SDK) with tool calls covering all CRM operations, streamed over SSE
+- AI chat (local Gemma 4 26B via llama-swap, OpenAI-compatible) with tool calls covering all CRM operations, streamed over SSE — no cloud LLM
 - Push notifications via FCM (sent server-side only), including "Mark Complete" from the notification
 - CSV and vCard import/export
 - Per-user theming — accent color, font, density, light/dark/system
@@ -41,7 +41,8 @@ cp app/.env.example app/.env
 DUCKDB_PATH=/data/close_circle.duckdb
 JWT_SECRET=                     # required, ≥ 32 chars (API refuses to start otherwise)
 COMPLETION_SECRET=              # required, ≥ 32 chars — signs notification "complete" links
-GROQ_API_KEY=                   # required for AI chat
+LLM_BASE_URL=http://localhost:8080/v1  # local llama-swap (OpenAI-compatible)
+LLM_MODEL=gemma-4-26b  # local model; no cloud key required
 GOOGLE_SERVICE_ACCOUNT_JSON={}  # required for push notifications
 FCM_PROJECT_ID=                 # required for push notifications
 ALLOW_REGISTRATION=false        # see "First run" below
