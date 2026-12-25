@@ -207,6 +207,34 @@ So the **Recent Interactions / Important Dates sections in `ContactDetail.tsx` r
 
 ---
 
+## Publishing — private (full history) + public (clean, forward-only)
+
+There are **two** repos. Do not confuse them, and never push private history to the public one.
+
+| Repo | Visibility | Role |
+|---|---|---|
+| `baiken315/close-circle-v2` | Private | Canonical. Full history, development, deployment. Local remote name: `github-ssh` (SSH only — the HTTPS `origin` remote is dead, do not use it). The `server` remote is a self-host backup, not a publishing target. |
+| `baiken315/close_circle_crm` | Public | Clean mirror for people to read/run. Forward-only history. `LICENSE` exists here only, not in the private repo. |
+
+Why the split: private history predates the security hardening / public-repo cleanup (`1f4465c`) and may contain personal or sensitive material. The public repo was seeded as a single sanitized snapshot (`d3d4dae`, 2026-10-26 — byte-identical to private `1f4465c` plus `LICENSE`) and is kept current by cherry-picking forward. **Never** `git push` private `main` to the public repo, never force-push or orphan-reset public `main`, and never generate a public snapshot from the working tree (`git archive` / rsync) — the checkout contains untracked secrets (`.env`, `api/.env`, `.deploy.env`, `CLAUDE.local.md`, `backups/`, `*.duckdb`) that must never be published.
+
+### Private push
+1. Commit cleanly (deploy first if the API changed — see above), leaving `git status` clean.
+2. `git push github-ssh main`
+3. Verify: `git ls-remote github-ssh main` matches local `HEAD`.
+
+### Public update (cherry-pick, oldest first)
+1. Clone public into a temp dir, **not** a worktree of the canonical checkout:
+   `git clone git@github.com:baiken315/close_circle_crm.git /tmp/public-work`
+2. Fetch private history into a local-only ref: `git fetch /home/ben/close-circle-v2 main:refs/remotes/private/main`
+3. Cherry-pick the private commits not yet on public `main`, oldest first. Public commits preserve the private subjects/messages (SHAs differ). The next sync point is: every private commit after the most recent private commit whose subject already appears on public `main`. If a cherry-pick conflicts, resolve it in the public clone and stop — do not rewrite public history.
+4. Verify before pushing: `git diff refs/remotes/private/main HEAD` must show **only** the `LICENSE` file; `HEAD`'s ancestor count should be the previous public count plus the number cherry-picked; and secret-scan `HEAD` (no IPs, tailnet hostnames, personal emails, keys, or `.env`/`.duckdb`/`.deploy.env`/`CLAUDE.local.md` in `ls-files`).
+5. Push fast-forward only: `git push origin main`. Verify `ls-remote origin main`.
+
+> **Breadcrumb — first dual-path update, 2026-12-25:** private `dc51e56` → `21394b7` (5 commits) was cherry-picked onto public `d3d4dae` and pushed as public `777624b..255591b`. Private was pushed via `github-ssh` first, then the public clone was verified (tree = private HEAD except `LICENSE`) before a fast-forward push. This section was added in the same sync, so both repos carry the procedure. Next sync starts at the private commit after `21394b7` (plus this docs commit).
+
+---
+
 ## How to Make a Change (checklist)
 
 The repeating "wiring" pattern for any CRUD feature. Each feature touches up to four places:
