@@ -71,6 +71,7 @@ export function SettingsPage() {
   // Server merges settings.notifications, so only the changed key is sent
   const dateNotify: DateNotifyMode = prefs?.settings?.notifications?.dates ?? 'all';
   const reminderNotify = prefs?.settings?.notifications?.reminders ?? true;
+  const noAccentColor = prefs?.settings?.no_accent_color === true;
 
   const handleChangePassword = async () => {
     setPasswordMsg(null);
@@ -246,20 +247,47 @@ export function SettingsPage() {
 
       {/* Accent Color */}
       <Section title="Accent Color">
-        <div className="grid grid-cols-6 gap-2">
-          {ACCENT_PRESETS.map((preset) => {
-            const [h, s, l] = preset.value.split(',');
-            const isSelected = prefs?.accent_color === preset.value;
-            return (
-              <button
-                key={preset.value}
-                onClick={() => handlePreferenceChange({ accent_color: preset.value })}
-                title={preset.label}
-                className={`w-full aspect-square rounded-xl transition-transform hover:scale-110 ${isSelected ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-800' : ''}`}
-                style={{ backgroundColor: `hsl(${h} ${s} ${l})` }}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-slate-100">No accent color</p>
+              <p className="text-xs text-slate-500 mt-0.5">Black-and-white colorway; removes status and avatar colors too</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={noAccentColor}
+              aria-label="No accent color (black and white)"
+              onClick={() => handlePreferenceChange({ settings: { no_accent_color: !noAccentColor } })}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition-colors ${
+                noAccentColor ? 'bg-slate-100 border-slate-100' : 'bg-slate-700 border-slate-600'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                  noAccentColor ? 'translate-x-5 bg-slate-900' : 'translate-x-0.5 bg-slate-100'
+                }`}
               />
-            );
-          })}
+            </button>
+          </div>
+          <div className={`grid grid-cols-6 gap-2 ${noAccentColor ? 'opacity-40' : ''}`}>
+            {ACCENT_PRESETS.map((preset) => {
+              const [h, s, l] = preset.value.split(',');
+              const isSelected = !noAccentColor && prefs?.accent_color === preset.value;
+              return (
+                <button
+                  key={preset.value}
+                  onClick={() => handlePreferenceChange({
+                    accent_color: preset.value,
+                    settings: { no_accent_color: false },
+                  })}
+                  title={preset.label}
+                  className={`w-full aspect-square rounded-xl transition-transform hover:scale-110 ${isSelected ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-800' : ''}`}
+                  style={{ backgroundColor: `hsl(${h} ${s} ${l})` }}
+                />
+              );
+            })}
+          </div>
         </div>
       </Section>
 

@@ -24,6 +24,7 @@ export interface UserSettings {
     dates?: DateNotifyMode; // default 'all'
     reminders?: boolean; // default true
   };
+  no_accent_color?: boolean; // true = black-and-white colorway
   [key: string]: unknown;
 }
 

@@ -17,6 +17,7 @@ const DENSITY_MAP = { compact: 0.85, default: 1, cozy: 1.15 };
 
 // Read by the inline script in index.html so the saved theme applies before React mounts.
 const THEME_STORAGE_KEY = 'cc-theme';
+const NO_ACCENT_STORAGE_KEY = 'cc-no-accent-color';
 const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
 let currentTheme: UserPreferences['theme'] = 'system';
 
@@ -56,10 +57,22 @@ export const useUIStore = create<UIState>()(
       applyPreferences: (prefs) => {
         set({ preferences: prefs });
         const root = document.documentElement;
+        const noAccentColor = prefs.settings?.no_accent_color === true;
+        root.classList.toggle('monochrome', noAccentColor);
+        try {
+          localStorage.setItem(NO_ACCENT_STORAGE_KEY, String(noAccentColor));
+        } catch {
+          // storage unavailable — colorway still applies for this session
+        }
 
         // Apply accent color (stored as "h,s%,l%" or just hue)
+        // Monochrome mode uses a neutral accent without discarding the saved choice.
         const parts = prefs.accent_color?.split(',');
-        if (parts && parts.length === 3) {
+        if (noAccentColor) {
+          root.style.setProperty('--accent-h', '0');
+          root.style.setProperty('--accent-s', '0%');
+          root.style.setProperty('--accent-l', '50%');
+        } else if (parts && parts.length === 3) {
           root.style.setProperty('--accent-h', parts[0] ?? '250');
           root.style.setProperty('--accent-s', parts[1] ?? '84%');
           root.style.setProperty('--accent-l', parts[2] ?? '60%');

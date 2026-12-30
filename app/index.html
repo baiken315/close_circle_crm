@@ -33,6 +33,9 @@
         try { t = localStorage.getItem('cc-theme') || 'system'; } catch (e) {}
         var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.classList.toggle('dark', dark);
+        var noAccent = false;
+        try { noAccent = localStorage.getItem('cc-no-accent-color') === 'true'; } catch (e) {}
+        document.documentElement.classList.toggle('monochrome', noAccent);
       })();
     </script>
   </head>

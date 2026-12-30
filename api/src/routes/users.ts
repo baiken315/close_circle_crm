@@ -53,6 +53,7 @@ const PreferencesSchema = z.object({
         })
         .partial()
         .optional(),
+      no_accent_color: z.boolean().optional(),
     })
     .passthrough()
     .optional(),
