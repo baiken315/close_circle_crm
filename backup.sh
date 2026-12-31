@@ -12,6 +12,22 @@ BACKUP_FILE="close_circle_${TIMESTAMP}.duckdb"
 KEEP_DAYS=30
 LOG_PREFIX="[backup $(date '+%Y-%m-%d %H:%M:%S')]"
 
+# Restart the API if this script exits after stopping it.
+API_NEEDS_RESTART=0
+restart_api_on_exit() {
+  local status=$?
+  trap - EXIT
+  if [[ "$API_NEEDS_RESTART" == 1 ]]; then
+    echo "$LOG_PREFIX Restarting API container after script exit (status $status)..."
+    if ! docker compose -f "$SCRIPT_DIR/docker-compose.yml" start api; then
+      echo "$LOG_PREFIX ERROR: Failed to restart API container" >&2
+      status=1
+    fi
+  fi
+  exit "$status"
+}
+trap restart_api_on_exit EXIT
+
 # Parse --keep-days argument
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -24,7 +40,12 @@ mkdir -p "$BACKUP_DIR"
 
 echo "$LOG_PREFIX Starting backup → $BACKUP_DIR/$BACKUP_FILE"
 
-# Stop the API so DuckDB flushes and releases the WAL cleanly
+# Stop the API so DuckDB flushes and releases the WAL cleanly.
+# Only arrange a restart if the API was running before the backup.
+API_RUNNING=$(docker compose -f "$SCRIPT_DIR/docker-compose.yml" ps --status running --services 2>/dev/null || true)
+if [[ "$API_RUNNING" == *"api"* ]]; then
+  API_NEEDS_RESTART=1
+fi
 echo "$LOG_PREFIX Stopping API container..."
 docker compose -f "$SCRIPT_DIR/docker-compose.yml" stop api
 
@@ -39,6 +60,7 @@ docker run --rm \
 # Restart the API
 echo "$LOG_PREFIX Restarting API container..."
 docker compose -f "$SCRIPT_DIR/docker-compose.yml" start api
+API_NEEDS_RESTART=0
 
 # Verify the backup looks sane (non-zero size)
 BACKUP_SIZE=$(docker run --rm -v "$BACKUP_DIR:/backup" alpine stat -c%s "/backup/$BACKUP_FILE" 2>/dev/null || echo 0)
